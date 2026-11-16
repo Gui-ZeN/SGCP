@@ -352,3 +352,13 @@ describe('Geral × Pedagógico', () => {
     expect(m[0]).toMatchObject({ convocados: 21, compareceram: 8, taxa: 38 });
   });
 });
+
+describe('integração "Ausente" (16/11/2026)', () => {
+  it('conta como programado que não fez, junto do "Não realizado"; não é realizado', () => {
+    const [l] = integracaoPorSede([
+      { id: '1', nome: 'a', sede: 'X', status: 'Realizado' }, { id: '2', nome: 'b', sede: 'X', status: 'Ausente' },
+      { id: '3', nome: 'c', sede: 'X', status: 'Não realizado' },
+    ] as any);
+    expect(l).toMatchObject({ total: 3, ok: 1, pct: 33, detalhe: { realizados: 1, naoRealizados: 2, desligados: 0 } });
+  });
+});

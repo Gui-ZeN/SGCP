@@ -82,6 +82,7 @@ export const AbaPessoas: React.FC<Props> = ({ treinamentos, experiencias, experi
   // ── integração ──
   const integ = useMemo(() => {
     const c = (s: Integracao['status']) => integracoes.filter(i => i.status === s).length;
+    // Ausente (faltou e não vai remarcar) não é pendente (16/11/2026).
     const realizadas = c('Realizado'), pendentes = c('Não realizado'), desligados = c('Desligado');
     const pendentesPorSede = new Map<string, number>();
     for (const i of integracoes) if (i.status === 'Não realizado') { const s = siglaDaSede(sedes, i.sede) || 'Sem sede'; pendentesPorSede.set(s, (pendentesPorSede.get(s) || 0) + 1); }

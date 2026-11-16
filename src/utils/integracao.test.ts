@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao } from './integracao';
+import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao, remarcacao } from './integracao';
 
 describe('integracaoDaVaga', () => {
   it('nome, cargo, setor, sede, admissão e o gestor como supervisor; entra como Não realizado', () => {
@@ -33,5 +33,16 @@ describe('integracaoAoEditar', () => {
     expect(integracaoAoEditar(vaga, { aprovado: '  ' }, [])).toBeNull();
     expect(integracaoAoEditar({ ...vaga, status: 'ABERTA' }, { aprovado: 'Ana Lima' }, [])).toBeNull();
     expect(integracaoAoEditar(vaga, { status: 'REABERTA', aprovado: 'Ana Lima' }, [])).toBeNull();
+  });
+});
+
+describe('remarcacao (faltou à integração)', () => {
+  it('volta a "Não realizado" com a nova data e guarda a falta na observação', () => {
+    expect(remarcacao({ dataIntegracao: '19/11 às 14h', observacao: 'Veio da vaga nº 7.' }, ' 26/11 às 14h ', '16/11/2026')).toEqual({
+      status: 'Não realizado', dataIntegracao: '26/11 às 14h', observacao: 'Veio da vaga nº 7. Faltou em 19/11 às 14h; remarcada para 26/11 às 14h.',
+    });
+  });
+  it('sem data marcada antes, a falta fica com o dia de hoje', () => {
+    expect(remarcacao({}, '26/11', '16/11/2026').observacao).toBe('Faltou em 16/11/2026; remarcada para 26/11.');
   });
 });

@@ -4,6 +4,7 @@ import { Sede } from '../hooks/useMetadata';
 import { parseIntegracoes, ImportableIntegracao } from '../lib/integracaoImport';
 import { listarAbas, ehAbaDeDados, parseIntegracoesColegio } from '../lib/integracaoColegioImport';
 import { toISOInput, formatDateBR } from '../utils/date';
+import { remarcacao } from '../utils/integracao';
 import { exportToXlsx } from '../utils/xlsxExporter';
 import { Search, Plus, Trash2, Upload, Download, Loader2 } from 'lucide-react';
 import { Modal } from './ui/Modal';
@@ -42,10 +43,11 @@ interface IntegracoesSectionProps {
 const COR_STATUS: Record<Integracao['status'], string> = {
   'Realizado': 'var(--etapa-admissao)',
   'Não realizado': 'var(--etapa-triagem)',
+  'Ausente': 'var(--atraso)',
   'Desligado': 'var(--tinta-3)',
 };
 
-const STATUS_OPCOES: Integracao['status'][] = ['Realizado', 'Não realizado', 'Desligado'];
+const STATUS_OPCOES: Integracao['status'][] = ['Realizado', 'Não realizado', 'Ausente', 'Desligado'];
 
 const FORM_VAZIO = { nome: '', funcao: '', setor: '', sede: '', admissao: '', supervisor: '', status: 'Não realizado' as Integracao['status'], dataIntegracao: '', responsavel: '', contato: '', observacao: '' };
 
@@ -61,8 +63,22 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
   // Mudança inline de status (leve): usa o handler dedicado se houver, senão o update comum.
   const mudarStatus = (i: Integracao, novo: Integracao['status']) => {
     if (novo === i.status) return;
+    // Faltou: antes de marcar, pergunta se remarca (16/11/2026).
+    if (novo === 'Ausente') { setFaltou(i); setNovaData(''); return; }
     if (onChangeStatus) onChangeStatus(i.id, novo);
     else updateIntegracao(i.id, { status: novo });
+  };
+  const [faltou, setFaltou] = useState<Integracao | null>(null);
+  const [novaData, setNovaData] = useState('');
+  const naoRemarcar = (i: Integracao) => {
+    setFaltou(null);
+    if (onChangeStatus) onChangeStatus(i.id, 'Ausente');
+    else updateIntegracao(i.id, { status: 'Ausente' });
+  };
+  const remarcar = async (i: Integracao) => {
+    if (!novaData.trim()) return;
+    setFaltou(null);
+    await updateIntegracao(i.id, remarcacao(i, novaData, formatDateBR(new Date())));
   };
   const [busca, setBusca] = useState('');
   // Múltipla escolha (regra de 08/10/2026); nada marcado = todos.
@@ -92,9 +108,11 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
   const kpi = useMemo(() => {
     const ativos = integracoes.filter(i => i.status !== 'Desligado');
     const realizados = integracoes.filter(i => i.status === 'Realizado').length;
+    // Ausente = faltou e não vai remarcar: fora dos pendentes (16/11/2026).
+    const ausentes = integracoes.filter(i => i.status === 'Ausente').length;
     const pendentes = integracoes.filter(i => i.status === 'Não realizado').length;
     const taxa = ativos.length ? Math.round((realizados / ativos.length) * 100) : 0;
-    return { total: integracoes.length, realizados, pendentes, taxa };
+    return { total: integracoes.length, realizados, pendentes, ausentes, taxa };
   }, [integracoes]);
 
   const abrirNovo = () => { setEditing(null); setForm({ ...FORM_VAZIO, sede: sedes[0]?.nome || '' }); setShowForm(true); };
@@ -219,7 +237,7 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Kpi rotulo="Registros" valor={kpi.total} />
         <Kpi rotulo="Realizadas" valor={kpi.realizados} tom={kpi.realizados ? 'bom' : 'neutro'} />
-        <Kpi rotulo="Pendentes" valor={kpi.pendentes} tom={kpi.pendentes ? 'atencao' : 'neutro'} />
+        <Kpi rotulo="Pendentes" valor={kpi.pendentes} tom={kpi.pendentes ? 'atencao' : 'neutro'} detalhe={kpi.ausentes ? `fora ${kpi.ausentes} ${kpi.ausentes === 1 ? 'ausente, que não vai remarcar' : 'ausentes, que não vão remarcar'}` : undefined} />
         <Kpi rotulo="Taxa de realização" valor={`${kpi.taxa}%`} detalhe="entre quem segue na empresa" />
       </div>
 
@@ -255,6 +273,7 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
                 <th scope="col">Admissão</th>
                 <th scope="col">Integração</th>
                 <th scope="col">Quando</th>
+                <th scope="col">Observação</th>
                 {canManage && <th scope="col"><span className="sr-only">Ações</span></th>}
               </tr>
             </thead>
@@ -283,6 +302,12 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
                   <td data-rotulo="Quando">
                     <span>{i.dataIntegracao || '—'}{i.responsavel && <span className="sub">{i.responsavel}</span>}</span>
                   </td>
+                  {/* À vista na lista (pedido do RH, 16/11/2026); o texto inteiro no Editar e ao passar o mouse. */}
+                  <td data-rotulo="Observação" className="max-w-[260px]">
+                    {i.observacao
+                      ? <span className="block text-[13px] line-clamp-2 [overflow-wrap:anywhere]" title={i.observacao}>{i.observacao}</span>
+                      : <span style={{ color: 'var(--tinta-3)' }}>—</span>}
+                  </td>
                   {canManage && (
                     <td className="text-right whitespace-nowrap">
                       <span className="inline-flex gap-1.5">
@@ -297,6 +322,24 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
           </table>
         )}
       </section>
+
+      {faltou && (
+        <Modal titulo="Faltou à integração" antes={faltou.nome} largura="sm" aoFechar={() => setFaltou(null)}
+          rodape={<>
+            <button type="button" className="btn" onClick={() => naoRemarcar(faltou)}>Não remarcar</button>
+            <button type="button" className="btn btn-primario" disabled={!novaData.trim()} onClick={() => remarcar(faltou)}>Remarcar</button>
+          </>}>
+          <div className="space-y-3">
+            <p className="text-[13px]" style={{ color: 'var(--tinta-2)' }}>
+              Remarcada, ela continua pendente com a nova data, e a falta fica na observação. Sem remarcar, fica como Ausente e sai dos pendentes.
+            </p>
+            <label className="block"><span className="rotulo">Nova data</span>
+              <input autoFocus className="campo w-full" value={novaData} onChange={e => setNovaData(e.target.value)} placeholder="Ex.: 26/11 às 14h"
+                onKeyDown={e => { if (e.key === 'Enter' && novaData.trim()) remarcar(faltou); }} />
+            </label>
+          </div>
+        </Modal>
+      )}
 
       {showForm && (
         <Modal

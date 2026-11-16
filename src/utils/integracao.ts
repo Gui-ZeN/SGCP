@@ -46,3 +46,12 @@ export function jaNaIntegracao(nome: string, integracoes: Pick<Integracao, 'nome
   const alvo = normalizarNome(nome);
   return !!alvo && integracoes.some(i => normalizarNome(i.nome) === alvo);
 }
+
+/**
+ * Faltou e foi remarcada (16/11/2026): volta a "Não realizado" com a nova data
+ * em "Quando", e a observação guarda a falta — senão o histórico sumia.
+ */
+export function remarcacao(i: Pick<Integracao, 'dataIntegracao' | 'observacao'>, novaData: string, hojeBR: string): Pick<Integracao, 'status' | 'dataIntegracao' | 'observacao'> {
+  const nota = `Faltou em ${(i.dataIntegracao || '').trim() || hojeBR}; remarcada para ${novaData.trim()}.`;
+  return { status: 'Não realizado', dataIntegracao: novaData.trim(), observacao: [(i.observacao || '').trim(), nota].filter(Boolean).join(' ') };
+}

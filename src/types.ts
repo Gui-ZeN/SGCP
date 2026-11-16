@@ -192,7 +192,11 @@ export interface Integracao {
   sede: string;            // campus (nome canônico da sede no sistema)
   admissao?: string;       // DD/MM/YYYY
   supervisor?: string;
-  status: 'Realizado' | 'Não realizado' | 'Desligado';
+  /**
+   * "Ausente" (16/11/2026): faltou e o RH decidiu NÃO remarcar — sai dos
+   * pendentes. Remarcada, ela volta a "Não realizado" com a nova data.
+   */
+  status: 'Realizado' | 'Não realizado' | 'Ausente' | 'Desligado';
   dataIntegracao?: string; // texto livre (ex.: "19/08 às 14h")
   responsavel?: string;    // quem aplicou a integração
   contato?: string;

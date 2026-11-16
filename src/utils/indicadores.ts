@@ -31,6 +31,7 @@ export function integracaoPorSede(list: Integracao[]): CumprimentoSede[] {
     l.total++;
     if (i.status === 'Realizado') { l.ok++; l.detalhe.realizados++; }
     else if (i.status === 'Desligado') l.detalhe.desligados++;
+    // "Não realizado" e "Ausente" (faltou e não remarcou, 16/11/2026): programados que não fizeram.
     else l.detalhe.naoRealizados++;
     map.set(sede, l);
   }
