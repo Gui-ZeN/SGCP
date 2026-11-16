@@ -4,7 +4,7 @@ import { Sede } from '../hooks/useMetadata';
 import { parseIntegracoes, ImportableIntegracao } from '../lib/integracaoImport';
 import { listarAbas, ehAbaDeDados, parseIntegracoesColegio } from '../lib/integracaoColegioImport';
 import { toISOInput, formatDateBR } from '../utils/date';
-import { remarcacao } from '../utils/integracao';
+import { remarcacao, quandoTexto } from '../utils/integracao';
 import { exportToXlsx } from '../utils/xlsxExporter';
 import { Search, Plus, Trash2, Upload, Download, Loader2 } from 'lucide-react';
 import { Modal } from './ui/Modal';
@@ -64,21 +64,22 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
   const mudarStatus = (i: Integracao, novo: Integracao['status']) => {
     if (novo === i.status) return;
     // Faltou: antes de marcar, pergunta se remarca (16/11/2026).
-    if (novo === 'Ausente') { setFaltou(i); setNovaData(''); return; }
+    if (novo === 'Ausente') { setFaltou(i); setNovaData(''); setNovaHora(''); return; }
     if (onChangeStatus) onChangeStatus(i.id, novo);
     else updateIntegracao(i.id, { status: novo });
   };
   const [faltou, setFaltou] = useState<Integracao | null>(null);
-  const [novaData, setNovaData] = useState('');
+  const [novaData, setNovaData] = useState(''); // AAAA-MM-DD do seletor
+  const [novaHora, setNovaHora] = useState(''); // HH:MM, opcional
   const naoRemarcar = (i: Integracao) => {
     setFaltou(null);
     if (onChangeStatus) onChangeStatus(i.id, 'Ausente');
     else updateIntegracao(i.id, { status: 'Ausente' });
   };
   const remarcar = async (i: Integracao) => {
-    if (!novaData.trim()) return;
+    if (!novaData) return;
     setFaltou(null);
-    await updateIntegracao(i.id, remarcacao(i, novaData, formatDateBR(new Date())));
+    await updateIntegracao(i.id, remarcacao(i, quandoTexto(novaData, novaHora), formatDateBR(new Date())));
   };
   const [busca, setBusca] = useState('');
   // Múltipla escolha (regra de 08/10/2026); nada marcado = todos.
@@ -327,16 +328,20 @@ export const IntegracoesSection: React.FC<IntegracoesSectionProps> = ({
         <Modal titulo="Faltou à integração" antes={faltou.nome} largura="sm" aoFechar={() => setFaltou(null)}
           rodape={<>
             <button type="button" className="btn" onClick={() => naoRemarcar(faltou)}>Não remarcar</button>
-            <button type="button" className="btn btn-primario" disabled={!novaData.trim()} onClick={() => remarcar(faltou)}>Remarcar</button>
+            <button type="button" className="btn btn-primario" disabled={!novaData} onClick={() => remarcar(faltou)}>Remarcar</button>
           </>}>
           <div className="space-y-3">
             <p className="text-[13px]" style={{ color: 'var(--tinta-2)' }}>
               Remarcada, ela continua pendente com a nova data, e a falta fica na observação. Sem remarcar, fica como Ausente e sai dos pendentes.
             </p>
-            <label className="block"><span className="rotulo">Nova data</span>
-              <input autoFocus className="campo w-full" value={novaData} onChange={e => setNovaData(e.target.value)} placeholder="Ex.: 26/11 às 14h"
-                onKeyDown={e => { if (e.key === 'Enter' && novaData.trim()) remarcar(faltou); }} />
-            </label>
+            <div className="grid grid-cols-[1fr_auto] gap-3">
+              <label className="block"><span className="rotulo">Nova data</span>
+                <input autoFocus type="date" className="campo w-full" value={novaData} min={toISOInput(new Date())} onChange={e => setNovaData(e.target.value)} />
+              </label>
+              <label className="block"><span className="rotulo">Horário (opcional)</span>
+                <input type="time" className="campo w-full" value={novaHora} onChange={e => setNovaHora(e.target.value)} />
+              </label>
+            </div>
           </div>
         </Modal>
       )}

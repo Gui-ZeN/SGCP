@@ -55,3 +55,10 @@ export function remarcacao(i: Pick<Integracao, 'dataIntegracao' | 'observacao'>,
   const nota = `Faltou em ${(i.dataIntegracao || '').trim() || hojeBR}; remarcada para ${novaData.trim()}.`;
   return { status: 'Não realizado', dataIntegracao: novaData.trim(), observacao: [(i.observacao || '').trim(), nota].filter(Boolean).join(' ') };
 }
+
+/** Data do seletor (AAAA-MM-DD) e horário opcional (HH:MM) → texto de "Quando", no formato que o RH já usa: "26/11/2026 às 14h". */
+export function quandoTexto(iso: string, hora: string): string {
+  const [a, m, d] = iso.split('-');
+  const [h, min] = hora.split(':');
+  return `${d}/${m}/${a}` + (h ? ` às ${Number(h)}h${min && min !== '00' ? min : ''}` : '');
+}

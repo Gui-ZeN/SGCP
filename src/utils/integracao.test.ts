@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao, remarcacao } from './integracao';
+import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao, remarcacao, quandoTexto } from './integracao';
 
 describe('integracaoDaVaga', () => {
   it('nome, cargo, setor, sede, admissão e o gestor como supervisor; entra como Não realizado', () => {
@@ -44,5 +44,13 @@ describe('remarcacao (faltou à integração)', () => {
   });
   it('sem data marcada antes, a falta fica com o dia de hoje', () => {
     expect(remarcacao({}, '26/11', '16/11/2026').observacao).toBe('Faltou em 16/11/2026; remarcada para 26/11.');
+  });
+});
+
+describe('quandoTexto (data do seletor)', () => {
+  it('data com horário cheio, com minutos e sem horário', () => {
+    expect(quandoTexto('2026-11-26', '14:00')).toBe('26/11/2026 às 14h');
+    expect(quandoTexto('2026-11-26', '08:30')).toBe('26/11/2026 às 8h30');
+    expect(quandoTexto('2026-11-26', '')).toBe('26/11/2026');
   });
 });
