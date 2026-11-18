@@ -323,6 +323,12 @@ export function useOperationalModules(user?: any, isolamento: IsolamentoUnidade 
     if (!novaAdmissao || !atual || novaAdmissao === atual.dataAdmissao) {
       return exp.update(id, updatedFields);
     }
+    // Nasceu sem admissão (vaga concluída pelo Editar, 18/11/2026): não há o que
+    // deslocar — os prazos saem da admissão que o RH acabou de preencher.
+    if (!atual.dataAdmissao || !atual.termino1) {
+      const unidade = atual.escopo ?? daExperiencia(atual);
+      return exp.update(id, { ...updatedFields, termino1: addDaysToDate(novaAdmissao, diasDoPrimeiroPrazo(unidade)), termino2: addDaysToDate(novaAdmissao, diasDoSegundoPrazo(unidade)) });
+    }
     const desloc = diasEntre(atual.dataAdmissao, novaAdmissao);
     if (desloc === null) return exp.update(id, updatedFields);
     return exp.update(id, {

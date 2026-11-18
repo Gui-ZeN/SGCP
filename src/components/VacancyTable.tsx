@@ -6,7 +6,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { dataISOLocal, formatDateBR } from '../utils/date';
 import { Vaga, Experiencia, Selecao, Requisicao, Candidato, Integracao } from '../types';
-import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao } from '../utils/integracao';
+import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao, experienciaDaVaga, experienciaAoEditar, jaNaExperiencia } from '../utils/integracao';
 import { AddVacancyForm } from './AddVacancyForm';
 import { Sede, Cargo, Setor } from '../hooks/useMetadata';
 import type { SystemLog } from '../hooks/useLogs';
@@ -48,6 +48,7 @@ interface VacancyTableProps {
   /** Concluir a vaga com aprovado cria a Integração (29/10/2026); a lista evita repetir a pessoa. */
   addIntegracao?: (input: Omit<Integracao, 'id'>) => Promise<void>;
   integracoes?: Integracao[];
+  experiencias?: Experiencia[];
   sedes?: Sede[];
   cargos?: Cargo[];
   setores?: Setor[];
@@ -98,6 +99,7 @@ export const VacancyTable: React.FC<VacancyTableProps> = ({
   addExperiencia,
   addIntegracao,
   integracoes = [],
+  experiencias = [],
   sedes,
   cargos,
   setores,
@@ -443,8 +445,7 @@ export const VacancyTable: React.FC<VacancyTableProps> = ({
     candidato: string, 
     dataConclusaoStr: string, 
     dataAdmissaoStr: string, 
-    observacoes: string, 
-    adicionarNaExperiencia: boolean
+    observacoes: string
   ) => {
     // Generate dates based on input
     let formattedDate = '';
@@ -488,20 +489,9 @@ export const VacancyTable: React.FC<VacancyTableProps> = ({
       );
     }
     
-    if (adicionarNaExperiencia && addExperiencia && vagaToConclude) {
-      await addExperiencia({
-        colaborador: candidato.trim(),
-        funcao: vagaToConclude.vaga,
-        setor: vagaToConclude.setor || '',
-        sede: vagaToConclude.sede,
-        dataAdmissao: finalAdmissao,
-        supervisor: vagaToConclude.solicitante || '', // Requester as default supervisor
-        status: 'EM_ANALISE',
-        observacoes: observacoes.trim(),
-        // De qual vaga veio: a Experiência mostra o link e a vaga leva até a pessoa.
-        vagaId: vagaToConclude.id,
-        vagaCodigo: vagaToConclude.codigo,
-      });
+    // Experiência também sem opção (18/11/2026), a não ser que a pessoa já esteja lá.
+    if (addExperiencia && vagaToConclude && candidato.trim() && !jaNaExperiencia(candidato, experiencias)) {
+      await addExperiencia(experienciaDaVaga(vagaToConclude, candidato, finalAdmissao, observacoes));
     }
 
     // Toda vaga concluída com aprovado entra na Integração, sem opção (decisão
@@ -539,6 +529,8 @@ export const VacancyTable: React.FC<VacancyTableProps> = ({
     // Concluída pelo Editar, ou com o aprovado preenchido depois: também entra na Integração.
     const novaIntegracao = atual && addIntegracao ? integracaoAoEditar(atual, updatedFields, integracoes) : null;
     if (novaIntegracao) await addIntegracao!(novaIntegracao);
+    const novaExperiencia = atual && addExperiencia ? experienciaAoEditar(atual, updatedFields, experiencias) : null;
+    if (novaExperiencia) await addExperiencia!(novaExperiencia);
 
     if (selectedDetailsVaga && selectedDetailsVaga.id === id) {
       setSelectedDetailsVaga({ ...selectedDetailsVaga, ...updatedFields });

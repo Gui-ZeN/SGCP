@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao, remarcacao, quandoTexto } from './integracao';
+import { integracaoDaVaga, integracaoAoEditar, jaNaIntegracao, remarcacao, quandoTexto, experienciaDaVaga, experienciaAoEditar } from './integracao';
 
 describe('integracaoDaVaga', () => {
   it('nome, cargo, setor, sede, admissão e o gestor como supervisor; entra como Não realizado', () => {
@@ -52,5 +52,23 @@ describe('quandoTexto (data do seletor)', () => {
     expect(quandoTexto('2026-11-26', '14:00')).toBe('26/11/2026 às 14h');
     expect(quandoTexto('2026-11-26', '08:30')).toBe('26/11/2026 às 8h30');
     expect(quandoTexto('2026-11-26', '')).toBe('26/11/2026');
+  });
+});
+
+describe('Experiência automática (18/11/2026)', () => {
+  const vaga = { id: 'v1', vaga: 'Auxiliar', setor: 'ASG', sede: 'EUSEBIO', solicitante: 'Sup', codigo: 7, status: 'ABERTA' as const, aprovado: '' };
+  it('concluída pelo Concluir: leva admissão, observação e a vaga de origem', () => {
+    expect(experienciaDaVaga(vaga, ' Ana Souza ', '10/11/2026', ' ok ')).toEqual({
+      colaborador: 'Ana Souza', funcao: 'Auxiliar', setor: 'ASG', sede: 'EUSEBIO', dataAdmissao: '10/11/2026',
+      supervisor: 'Sup', status: 'EM_ANALISE', observacoes: 'ok', vagaId: 'v1', vagaCodigo: 7,
+    });
+  });
+  it('concluída pelo Editar entra, sem admissão', () => {
+    expect(experienciaAoEditar(vaga, { status: 'FECHADA', aprovado: 'Ana Souza' }, [])?.dataAdmissao).toBe('');
+  });
+  it('não duplica quem já está (sem acento nem caixa), nem cria sem aprovado ou sem concluir', () => {
+    expect(experienciaAoEditar(vaga, { status: 'FECHADA', aprovado: 'ANA SOUZA' }, [{ colaborador: 'Ána Souza' }])).toBeNull();
+    expect(experienciaAoEditar(vaga, { status: 'FECHADA' }, [])).toBeNull();
+    expect(experienciaAoEditar(vaga, { aprovado: 'Ana Souza' }, [])).toBeNull();
   });
 });

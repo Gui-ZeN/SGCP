@@ -1672,6 +1672,7 @@ export default function App() {
               addExperiencia={wrappedAddExperiencia}
               addIntegracao={canManageModules ? registrarIntegracaoDaVaga : undefined}
               integracoes={integracoes}
+              experiencias={experiencias}
               sedes={scopedSedes}
               cargos={cargos}
               setores={setores}

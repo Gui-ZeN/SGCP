@@ -5,7 +5,7 @@
  * lá. Decisão do Guilherme: toda vaga concluída com aprovado entra, sem opção,
  * como "Não realizado" — a não ser que a pessoa já esteja na Integração.
  */
-import type { Integracao, Vaga } from '../types';
+import type { Experiencia, Integracao, Vaga } from '../types';
 import { normalizarNome } from './catalogo';
 
 export function integracaoDaVaga(
@@ -61,4 +61,44 @@ export function quandoTexto(iso: string, hora: string): string {
   const [a, m, d] = iso.split('-');
   const [h, min] = hora.split(':');
   return `${d}/${m}/${a}` + (h ? ` às ${Number(h)}h${min && min !== '00' ? min : ''}` : '');
+}
+
+/**
+ * Vaga concluída → Experiência, automática como a Integração (18/11/2026). Antes
+ * dependia de uma caixa no Concluir, e o Editar nunca criava: de setembro a
+ * novembro, 3 a 4 aprovados por mês e por unidade ficaram de fora.
+ */
+export function experienciaDaVaga(
+  vaga: Pick<Vaga, 'id' | 'vaga' | 'setor' | 'sede' | 'solicitante' | 'codigo'>,
+  nome: string,
+  admissao: string,
+  observacoes = '',
+): Omit<Experiencia, 'id' | 'termino1' | 'termino2'> {
+  return {
+    colaborador: nome.trim(),
+    funcao: vaga.vaga,
+    setor: vaga.setor || '',
+    sede: vaga.sede,
+    dataAdmissao: admissao,
+    supervisor: vaga.solicitante || '',
+    status: 'EM_ANALISE',
+    observacoes: observacoes.trim(),
+    vagaId: vaga.id,
+    vagaCodigo: vaga.codigo,
+  };
+}
+
+/** Pelo Editar: mesma regra da Integração. Sem admissão — o Editar não pergunta, o RH preenche na Experiência. */
+export function experienciaAoEditar(
+  vaga: Pick<Vaga, 'id' | 'vaga' | 'setor' | 'sede' | 'solicitante' | 'codigo' | 'status' | 'aprovado'>,
+  campos: Partial<Pick<Vaga, 'status' | 'aprovado'>>,
+  experiencias: Pick<Experiencia, 'colaborador'>[],
+): Omit<Experiencia, 'id' | 'termino1' | 'termino2'> | null {
+  const status = campos.status ?? vaga.status, nome = (campos.aprovado ?? vaga.aprovado ?? '').trim();
+  if (status !== 'FECHADA' || !nome || jaNaExperiencia(nome, experiencias)) return null;
+  return experienciaDaVaga(vaga, nome, '');
+}
+
+export function jaNaExperiencia(nome: string, experiencias: Pick<Experiencia, 'colaborador'>[]): boolean {
+  return jaNaIntegracao(nome, experiencias.map(e => ({ nome: e.colaborador })));
 }

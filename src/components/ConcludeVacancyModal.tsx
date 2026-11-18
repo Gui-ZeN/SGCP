@@ -14,8 +14,7 @@ interface ConcludeVacancyModalProps {
     candidato: string,
     dataConclusao: string,
     dataAdmissao: string,
-    observacoes: string,
-    adicionarNaExperiencia: boolean
+    observacoes: string
   ) => Promise<void>;
 }
 
@@ -25,7 +24,6 @@ export const ConcludeVacancyModal: React.FC<ConcludeVacancyModalProps> = ({ vaga
   const [concludeCandName, setConcludeCandName] = useState(sugestao || '');
   const [concludeDate, setConcludeDate] = useState('');
   const [concludeAdmissaoDate, setConcludeAdmissaoDate] = useState('');
-  const [addToExperiencia, setAddToExperiencia] = useState(true);
   const [concludeNotes, setConcludeNotes] = useState('');
   const [concludeError, setConcludeError] = useState('');
 
@@ -52,8 +50,7 @@ export const ConcludeVacancyModal: React.FC<ConcludeVacancyModalProps> = ({ vaga
         concludeCandName,
         concludeDate,
         concludeAdmissaoDate,
-        concludeNotes,
-        addToExperiencia
+        concludeNotes
       );
       onClose();
     } catch (err: any) {
@@ -91,11 +88,6 @@ export const ConcludeVacancyModal: React.FC<ConcludeVacancyModalProps> = ({ vaga
             <input id="conclude-admissao" type="date" required className="campo w-full" value={concludeAdmissaoDate} onChange={(e) => setConcludeAdmissaoDate(e.target.value)} />
           </label>
         </div>
-        <label className="flex items-center gap-2.5 cursor-pointer text-[14px]">
-          <input type="checkbox" className="w-4 h-4 shrink-0" style={{ accentColor: 'var(--tinta)' }}
-            checked={addToExperiencia} onChange={(e) => setAddToExperiencia(e.target.checked)} />
-          Abrir o acompanhamento de experiência para essa pessoa
-        </label>
         <label className="block">
           <span className={rotulo}>Observações finais do RH</span>
           <textarea id="conclude-notes" rows={3} className="campo w-full" style={{ paddingTop: 8, paddingBottom: 8 }}

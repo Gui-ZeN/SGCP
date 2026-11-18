@@ -124,6 +124,13 @@ describe('editar experiência', () => {
     expect(b.editados.map(x => x.termino2)).toEqual([undefined, undefined]);
     expect(b.editados.map(x => x.escopo)).toEqual(['universidade', 'universidade']);
   });
+  it('nasceu sem admissão (vaga concluída pelo Editar): ao preencher, os prazos saem da admissão nova', async () => {
+    b.existentes = [{ ...uni, dataAdmissao: '', termino1: '', termino2: '' }, { ...col, dataAdmissao: '', termino1: '', termino2: '' }];
+    const h = hook(null);
+    await h.updateExperiencia('u', { dataAdmissao: '10/11/2026' });
+    await h.updateExperiencia('c', { dataAdmissao: '10/11/2026' });
+    expect(b.editados.map(prazos)).toEqual([[45, 75], [44, 89]]);
+  });
   it('mudar outro campo não mexe nos prazos', async () => {
     b.existentes = [uni];
     await hook(null).updateExperiencia('u', { supervisor: 'X', dataAdmissao: base.dataAdmissao });
