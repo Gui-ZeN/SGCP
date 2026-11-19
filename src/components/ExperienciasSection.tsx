@@ -386,7 +386,7 @@ export const ExperienciasSection: React.FC<ExperienciasSectionProps> = ({
   // ⚠️ Antes eram quatro botões soltos na linha, e "Encerrar" desligava a
   // pessoa com UM clique, sem confirmação, colado no "Efetivar". Agora a
   // decisão abre um modal: escolhe, confere o nome, confirma.
-  type Escolha = 'EFETIVADO' | 'PRORROGADO' | 'a_pedido' | 'empresa';
+  type Escolha = 'EFETIVADO' | 'PRORROGADO' | 'EM_ANALISE' | 'a_pedido' | 'empresa';
   const [decidindo, setDecidindo] = useState<Experiencia | null>(null);
   const [escolha, setEscolha] = useState<Escolha | null>(null);
   const abrirDecisao = (e: Experiencia) => {
@@ -576,6 +576,8 @@ export const ExperienciasSection: React.FC<ExperienciasSectionProps> = ({
               ...(decidindo.status === 'EM_ANALISE' ? [['PRORROGADO', `Prorrogar até ${rotuloDoSegundoPrazo(decidindo.escopo)}`, `Nova avaliação em ${decidindo.termino2}.`]] : []),
               ['a_pedido', 'Pediu para sair', 'Rescisão a pedido do colaborador.'],
               ['empresa', 'Desligar', 'Encerramento por iniciativa da empresa.'],
+              // Prorrogou por engano (nomes trocados, 19/11/2026): desfaz sem o banco.
+              ...(decidindo.status === 'PRORROGADO' ? [['EM_ANALISE', 'Voltar para 45 dias', `Desfaz a prorrogação: a avaliação de 45 dias (${decidindo.termino1}) ainda vai ser feita.`]] : []),
             ] as [Escolha, string, string][]).map(([id, rotulo, ajuda]) => (
               <label key={id} className="opcao-decisao" data-marcada={escolha === id}>
                 <input type="radio" name="decisao" checked={escolha === id} onChange={() => setEscolha(id)} />
