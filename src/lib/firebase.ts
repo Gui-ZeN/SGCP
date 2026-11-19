@@ -32,6 +32,7 @@ import {
 } from 'firebase/firestore';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import firebaseConfig from '../firebase-applet-config.json';
+import { chaveDaConsulta, registrarAssinatura, registrarResposta, registrarLeituraAvulsa } from './usoLeituras';
 
 // Support Vercel environment variables or local applet configs seamlessly
 const finalFirebaseConfig = {
@@ -180,14 +181,47 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
+// Registro de uso (18/11/2026): toda assinatura e toda leitura avulsa passa por
+// aqui e é contada por consulta (lib/usoLeituras.ts) — é o que acha a tela que
+// entra em loop. Só conta; a chamada ao SDK é a mesma.
+// Conta só o que veio do SERVIDOR: o que sai do cache não é cobrado.
+// ⚠️ A contagem vai numa escuta-espiã com includeMetadataChanges, ao lado da
+// do app (mesma consulta = mesmo alvo no SDK, sem leitura a mais). Contar na
+// escuta do app não funciona com o cache persistente: ela recebe só o
+// snapshot do cache, e a resposta do servidor sem mudança nunca chega — o loop
+// aparecia com 0 documentos (auditoria de 18/11/2026). A do app fica intacta.
+function onSnapshotContado(ref: any, ...resto: any[]) {
+  const q = chaveDaConsulta(ref);
+  registrarAssinatura(q);
+  let espia: (() => void) | null = null;
+  try {
+    let primeira = true;
+    espia = (onSnapshot as any)(ref, { includeMetadataChanges: true }, (s: any) => {
+      try {
+        if (s?.metadata?.fromCache) return;
+        // 1ª resposta do servidor: o resultado inteiro; depois, só o que mudou.
+        registrarResposta(q, primeira ? (typeof s?.size === 'number' ? s.size : 1) : (typeof s?.docChanges === 'function' ? s.docChanges().length : 1));
+        primeira = false;
+      } catch { /* contar nunca derruba a tela */ }
+    }, () => { /* o erro é da escuta do app, que trata */ });
+  } catch { /* idem */ }
+  const u = (onSnapshot as any)(ref, ...resto);
+  return () => { try { espia?.(); } catch { /* idem */ } return u(); };
+}
+const getDocsContado = (async (q: any) => {
+  const s = await getDocs(q);
+  try { if (!s.metadata?.fromCache) registrarLeituraAvulsa(chaveDaConsulta(q), s.size); } catch { /* idem */ }
+  return s;
+}) as typeof getDocs;
+
 // Fluent helper functions for CRUD operations (supports local database fallback seamlessly!)
 export {
   collection,
-  getDocs,
+  getDocsContado as getDocs,
   addDoc,
   updateDoc,
   deleteDoc,
-  onSnapshot,
+  onSnapshotContado as onSnapshot,
   query,
   where,
   getDoc,

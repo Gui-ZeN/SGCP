@@ -119,6 +119,7 @@ export function MenuLateral({ itens, ativo, irPara, aberto, fechar, usuario, sai
               </div>
               <button type="button" onClick={sair}>Sair</button>
             </div>
+            <p className="casca-aviso-uso">O uso do sistema é registrado para achar defeitos. O que você digita não é guardado.</p>
           </div>
         )}
       </nav>

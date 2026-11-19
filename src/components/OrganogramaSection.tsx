@@ -535,6 +535,7 @@ export const OrganogramaSection: React.FC<OrganogramaSectionProps> = ({
       {abrindo && (
         <Modal
           titulo={editando ? `Editar ${editando.nome}` : novoSob ? 'Adicionar subordinado' : 'Nova caixa'}
+          uso={editando ? 'Editar caixa do organograma' : undefined}
           antes={novoSob ? <>responde a {novoSob.nome}</> : 'Organograma'}
           aoFechar={() => setAbrindo(false)}
           rodape={<>

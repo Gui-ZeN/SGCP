@@ -11,6 +11,7 @@ import { AdminRegioesTab } from './AdminRegioesTab';
 import { AdminCargosTab } from './AdminCargosTab';
 import { AdminSetoresTab } from './AdminSetoresTab';
 import { AdminLogsTab } from './AdminLogsTab';
+import { AdminUsoTab } from './AdminUsoTab';
 import { AdminNotificacoesTab } from './AdminNotificacoesTab';
 import type { Notificacoes } from '../hooks/useAppConfig';
 
@@ -124,7 +125,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onRecalcExperiencias,
   onBackfillPausas
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'usuarios' | 'sedes' | 'regioes' | 'cargos' | 'setores' | 'logs' | 'importacao' | 'enfeites' | 'notificacoes'>('usuarios');
+  const [activeSubTab, setActiveSubTab] = useState<'usuarios' | 'sedes' | 'regioes' | 'cargos' | 'setores' | 'logs' | 'uso' | 'importacao' | 'enfeites' | 'notificacoes'>('usuarios');
 
   type Aba = typeof activeSubTab;
   // Uma lista só: antes eram nove blocos de botão copiados, numa faixa que
@@ -136,6 +137,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     { id: 'cargos', rotulo: 'Cargos', mostrar: !isCoordenador },
     { id: 'setores', rotulo: 'Setores', mostrar: !isCoordenador },
     { id: 'logs', rotulo: 'Auditoria', mostrar: true },
+    // Registro de uso (18/11/2026): só o Administrador lê (regra de /uso).
+    { id: 'uso', rotulo: 'Uso', mostrar: !isCoordenador },
     { id: 'importacao', rotulo: 'Importar Excel', mostrar: !isCoordenador },
     { id: 'enfeites', rotulo: 'Enfeites', mostrar: !isCoordenador },
     { id: 'notificacoes', rotulo: 'Notificações', mostrar: !isCoordenador && !!notificacoes && !!salvarNotificacoes },
@@ -214,6 +217,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             onPadronizarSetores={onPadronizarSetores}
           />
         )}
+
+        {activeSubTab === 'uso' && !isCoordenador && <AdminUsoTab usuarios={usuarios} />}
 
         {activeSubTab === 'logs' && (
           <AdminLogsTab logs={logs} logsDesde={logsDesde} onCarregarLogsAnteriores={onCarregarLogsAnteriores} />

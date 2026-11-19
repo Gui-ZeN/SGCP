@@ -178,6 +178,8 @@ html[data-campanha="outubro-rosa"] {
 .casca-usuario > div { flex: 1; min-width: 0; }
 .casca-usuario strong { display: block; font-size: 13px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .casca-usuario small { display: block; font-size: 11.5px; color: var(--menu-suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Aviso do registro de uso (LGPD, 18/11/2026): discreto, sempre à vista. */
+.casca-aviso-uso { margin: 6px 2px 0; font-size: 11px; line-height: 1.35; color: var(--menu-suave); }
 .casca-usuario button {
   font-size: 13px; font-weight: 600;
   color: var(--menu-texto);

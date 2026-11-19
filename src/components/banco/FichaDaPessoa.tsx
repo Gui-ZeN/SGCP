@@ -57,7 +57,7 @@ export function FichaDaPessoa() {
   };
 
   return (
-    <Modal titulo={p?.nome || ficha.nome} largura="lg" aoFechar={fechar}
+    <Modal titulo={p?.nome || ficha.nome} uso="Ficha da pessoa" largura="lg" aoFechar={fechar}
       antes={<>Banco de candidatos · {tel ? formatarTelefone(tel) : 'sem telefone'}</>}
       rodape={<button type="button" className="btn" onClick={fechar}>Fechar</button>}>
       {p?.soPeloNome && (

@@ -121,6 +121,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, isFirebaseEnabled
           <p className="mt-6 pt-6 border-t border-slate-200 text-xs font-medium text-slate-600 leading-relaxed">
             O acesso é liberado pelo RH. Se o seu e-mail ainda não estiver cadastrado, fale com a coordenação do RH.
           </p>
+          {/* LGPD (18/11/2026): o registro de uso (lib/uso.ts) é informado aqui e no rodapé do menu. */}
+          <p className="mt-3 text-xs text-slate-500 leading-relaxed">
+            O uso do sistema é registrado para achar defeitos e entender como ele é usado. O que você digita não é guardado.
+          </p>
 
           {!isFirebaseEnabled && (
             <p role="status" className="mt-4 text-xs font-semibold text-amber-700">

@@ -110,6 +110,7 @@ import {
   Settings
 } from 'lucide-react';
 import { auth, googleProvider, isFirebaseEnabled, db, donoDoCache, registrarDonoDoCache, limparDadosDoNavegador } from './lib/firebase';
+import { iniciarUso } from './lib/uso';
 import { signInWithPopup, signOut } from 'firebase/auth';
 
 export default function App() {
@@ -186,6 +187,13 @@ export default function App() {
   const escopoPronto = !isFirebaseEnabled || !!meuCadastro;
   // O mesmo recorte para todas as coleções isoladas (fase 3, 14/10/2026).
   const isolamento = { sedes: sedes || [], escopo: escopoLeitor, pronto: escopoPronto };
+  // Registro de uso (18/11/2026, lib/uso.ts): liga quando o cadastro chega — a
+  // regra só aceita o lote com a unidade do cadastro — e desliga ao sair.
+  const temCadastro = !!meuCadastro;
+  useEffect(() => {
+    if (!user?.email || !temCadastro) return;
+    return iniciarUso(user.email, escopoLeitor);
+  }, [user?.email, temCadastro, escopoLeitor]);
   const { vagas, loading, usingFirebase, errorMessage, addVaga, addVagas, updateVaga, deleteVaga, importVagas, importarVagasAnuais, padronizarSetores } = useVagas(user, isolamento);
   // Unidade do LOG = a do registro afetado: o Admin mexe nas duas unidades, e a
   // sede escolhida na tela não diz de qual o registro é. Para os demais, dá a

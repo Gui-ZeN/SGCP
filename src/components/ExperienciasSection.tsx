@@ -555,6 +555,7 @@ export const ExperienciasSection: React.FC<ExperienciasSectionProps> = ({
       {decidindo && (
         <Modal
           titulo={decidindo.colaborador}
+          uso="Decisão da experiência"
           antes={<>Decisão da experiência · {situacao(decidindo).rotulo}</>}
           largura="sm"
           aoFechar={() => setDecidindo(null)}

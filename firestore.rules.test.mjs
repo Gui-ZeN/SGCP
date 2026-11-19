@@ -28,6 +28,7 @@ import {
   where,
   getDocs,
   serverTimestamp,
+  Timestamp,
 } from "firebase/firestore";
 
 const PROJECT_ID = "sgcp-rules-test";
@@ -1220,4 +1221,129 @@ test("ork: cadastro com unidade vazia não lê requisição sem escopo", async (
   });
   await semearPedido("p13", { cargo: "X", sede: "DT", gestorSolicitante: "Y", status: "pendente", criadaEm: "2026-01-01" });
   await assertFails(getDoc(doc(ctx.user(email), "requisicoes", "p13")));
+});
+
+// ---------------------------------------------------------------------------
+//  USO (registro de uso, 18/11/2026): só o próprio grava, só Admin lê,
+//  ninguém altera. Casos de ataque do `seguranca`, antes da implementação.
+// ---------------------------------------------------------------------------
+const DIA = 86400000;
+const loteUso = (email, over = {}) => Object.assign({
+  email, sessao: "s_abc123", de: Date.now() - 60000, ate: Date.now(),
+  criadoEm: serverTimestamp(), expiraEm: Timestamp.fromMillis(Date.now() + 90 * DIA),
+  escopo: "colegio", versao: "index-abc.js",
+  eventos: [{ t: Date.now(), k: "tela", r: "#/vagas" }],
+  leituras: [{ q: "vagas?escopo==colegio", a: 1, s: 1, d: 120, g: 0, gd: 0 }],
+}, over);
+async function semearUso(id, dados) {
+  await testEnv.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), "uso", id), dados); });
+}
+const usoSemeado = () => ({ ...loteUso(ANALISTA_EMAIL), criadoEm: Timestamp.now() });
+
+// --- passa ---
+test("uso: analista grava o próprio lote", () =>
+  assertSucceeds(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uOk"), loteUso(ANALISTA_EMAIL))));
+test("uso: visualizador também grava (o registro é de todos os papéis)", () =>
+  assertSucceeds(setDoc(doc(ctx.user(VIEWER_EMAIL), "uso", "uVis"), loteUso(VIEWER_EMAIL))));
+test("uso: coordenador da Universidade grava com a unidade dele; 0 e 400 eventos passam", async () => {
+  await assertSucceeds(setDoc(doc(ctx.user(COORD_UNI_EMAIL), "uso", "uUni"), loteUso(COORD_UNI_EMAIL, { escopo: "universidade", eventos: [] })));
+  await assertSucceeds(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "u400"), loteUso(ANALISTA_EMAIL, { eventos: Array.from({ length: 400 }, (_, i) => ({ t: i, k: "clique" })) })));
+});
+test("uso: Admin grava sem unidade (lê as duas)", () =>
+  assertSucceeds(setDoc(doc(ctx.user(ADMIN_DOC_EMAIL), "uso", "uAdm"), loteUso(ADMIN_DOC_EMAIL, { escopo: null }))));
+test("uso: Admin lê um lote e lista por data", async () => {
+  await semearUso("uLido", usoSemeado());
+  await assertSucceeds(getDoc(doc(ctx.user(ADMIN_EMAIL), "uso", "uLido")));
+  await assertSucceeds(getDocs(query(collection(ctx.user(ADMIN_EMAIL), "uso"), where("de", ">=", 0))));
+});
+
+// --- bloqueia: identidade e unidade ---
+test("uso: NÃO grava em nome de outra pessoa", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uFalso"), loteUso(ADMIN_EMAIL))));
+test("uso: e-mail em maiúsculas é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uCaixa"), loteUso(ANALISTA_EMAIL.toUpperCase()))));
+test("uso: quem não é Admin não grava na outra unidade nem sem unidade", async () => {
+  await assertFails(setDoc(doc(ctx.user(COORD_UNI_EMAIL), "uso", "uOutra"), loteUso(COORD_UNI_EMAIL, { escopo: "colegio" })));
+  await assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uNulo"), loteUso(ANALISTA_EMAIL, { escopo: null })));
+});
+test("uso: conta Google verificada SEM cadastro não grava", () =>
+  assertFails(setDoc(doc(ctx.user(STRANGER_EMAIL), "uso", "uEstr"), loteUso(STRANGER_EMAIL))));
+test("uso: e-mail não verificado não grava (nem com cadastro)", () =>
+  assertFails(setDoc(doc(ctx.unverified(ANALISTA_EMAIL), "uso", "uNv"), loteUso(ANALISTA_EMAIL))));
+test("uso: sem login não grava nem lê", async () => {
+  await semearUso("uAnon", usoSemeado());
+  await assertFails(setDoc(doc(ctx.unauth(), "uso", "uAnon2"), loteUso("x@empresa.com")));
+  await assertFails(getDoc(doc(ctx.unauth(), "uso", "uAnon")));
+});
+
+// --- bloqueia: leitura por quem não é Admin ---
+test("uso: Coordenador (das duas unidades) não lê nem lista", async () => {
+  await semearUso("uC", usoSemeado());
+  await assertFails(getDoc(doc(ctx.user(COORDENADOR_EMAIL), "uso", "uC")));
+  await assertFails(getDoc(doc(ctx.user(COORD_UNI_EMAIL), "uso", "uC")));
+  await assertFails(getDocs(query(collection(ctx.user(COORD_UNI_EMAIL), "uso"), where("escopo", "==", "universidade"))));
+});
+test("uso: Analista não lê nem o PRÓPRIO lote", async () => {
+  await semearUso("uProprio", usoSemeado());
+  await assertFails(getDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uProprio")));
+  await assertFails(getDocs(query(collection(ctx.user(ANALISTA_EMAIL), "uso"), where("email", "==", ANALISTA_EMAIL))));
+});
+test("uso: Admin com e-mail não verificado não lê", async () => {
+  await semearUso("uNvAdm", usoSemeado());
+  await assertFails(getDoc(doc(ctx.unverified(ADMIN_EMAIL), "uso", "uNvAdm")));
+});
+
+// --- bloqueia: imutável ---
+test("uso: autor não altera, não regrava por cima e não apaga", async () => {
+  await semearUso("uImut", usoSemeado());
+  const db = ctx.user(ANALISTA_EMAIL);
+  await assertFails(updateDoc(doc(db, "uso", "uImut"), { eventos: [] }));
+  await assertFails(setDoc(doc(db, "uso", "uImut"), loteUso(ANALISTA_EMAIL)));
+  await assertFails(deleteDoc(doc(db, "uso", "uImut")));
+});
+test("uso: nem o Admin altera ou apaga", async () => {
+  await semearUso("uImutAdm", usoSemeado());
+  await assertFails(updateDoc(doc(ctx.user(ADMIN_EMAIL), "uso", "uImutAdm"), { expiraEm: Timestamp.fromMillis(Date.now() + 3650 * DIA) }));
+  await assertFails(deleteDoc(doc(ctx.user(ADMIN_EMAIL), "uso", "uImutAdm")));
+});
+
+// --- bloqueia: furar o TTL / forjar data ---
+test("uso: expiraEm daqui a 10 anos é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uTtl10a"), loteUso(ANALISTA_EMAIL, { expiraEm: Timestamp.fromMillis(Date.now() + 3650 * DIA) }))));
+test("uso: expiraEm como número (o TTL ignora) é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uTtlNum"), loteUso(ANALISTA_EMAIL, { expiraEm: Date.now() + 90 * DIA }))));
+test("uso: expiraEm ausente, nulo ou de 1 dia é recusado", async () => {
+  const { expiraEm, ...semTtl } = loteUso(ANALISTA_EMAIL);
+  await assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uTtlA"), semTtl));
+  await assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uTtlN"), loteUso(ANALISTA_EMAIL, { expiraEm: null })));
+  await assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uTtl1"), loteUso(ANALISTA_EMAIL, { expiraEm: Timestamp.fromMillis(Date.now() + DIA) })));
+});
+test("uso: criadoEm forjado pelo cliente é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uCriado"), loteUso(ANALISTA_EMAIL, { criadoEm: Timestamp.fromMillis(0) }))));
+
+// --- bloqueia: tamanho, tipo e chaves ---
+test("uso: 401 eventos é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "u401"), loteUso(ANALISTA_EMAIL, { eventos: Array.from({ length: 401 }, (_, i) => ({ t: i, k: "clique" })) }))));
+test("uso: 101 consultas em leituras é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uLeit"), loteUso(ANALISTA_EMAIL, { leituras: Array.from({ length: 101 }, (_, i) => ({ q: "c" + i })) }))));
+test("uso: campo extra de texto livre é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "uExtra"), loteUso(ANALISTA_EMAIL, { texto: "o que a pessoa digitou" }))));
+test("uso: tipos errados são recusados (eventos string, leituras mapa, de string, de > ate, lote de 2 dias)", async () => {
+  const db = ctx.user(ANALISTA_EMAIL);
+  for (const [id, over] of [["uT1", { eventos: "x" }], ["uT2", { leituras: { a: 1 } }], ["uT3", { de: "ontem" }], ["uT4", { de: Date.now() + 1, ate: Date.now() - 1 }], ["uT5", { ate: Date.now() + 2 * DIA }]]) {
+    await assertFails(setDoc(doc(db, "uso", id), loteUso(ANALISTA_EMAIL, over)));
+  }
+});
+test("uso: sessao/versao fora do padrão e escopo inventado são recusados", async () => {
+  const db = ctx.user(ANALISTA_EMAIL);
+  for (const [id, over] of [["uS1", { sessao: "a".repeat(41) }], ["uS2", { sessao: "../x" }], ["uS3", { sessao: "" }], ["uS4", { versao: "v".repeat(41) }], ["uS5", { escopo: "reitoria" }], ["uS6", { escopo: "Universidade" }]]) {
+    await assertFails(setDoc(doc(db, "uso", id), loteUso(ANALISTA_EMAIL, over)));
+  }
+});
+test("uso: id de documento fora do padrão é recusado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "uso", "lote.com.ponto"), loteUso(ANALISTA_EMAIL))));
+test("uso: lote com data forjada (amanhã ou de 10 dias atrás) é recusado", async () => {
+  const db = ctx.user(ANALISTA_EMAIL);
+  await assertFails(setDoc(doc(db, "uso", "uFut"), loteUso(ANALISTA_EMAIL, { de: Date.now() + DIA, ate: Date.now() + DIA + 1000 })));
+  await assertFails(setDoc(doc(db, "uso", "uPas"), loteUso(ANALISTA_EMAIL, { de: Date.now() - 10 * DIA, ate: Date.now() - 10 * DIA + 1000 })));
 });

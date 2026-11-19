@@ -4,50 +4,97 @@
       "collectionGroup": "logs",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "escopo", "order": "ASCENDING" },
-        { "fieldPath": "timestamp", "order": "ASCENDING" }
+        {
+          "fieldPath": "escopo",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "timestamp",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "candidatos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "escopo", "order": "ASCENDING" },
-        { "fieldPath": "dataISO", "order": "ASCENDING" }
+        {
+          "fieldPath": "escopo",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "dataISO",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "candidatos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "escopo", "order": "ASCENDING" },
-        { "fieldPath": "nomeNorm", "order": "ASCENDING" }
+        {
+          "fieldPath": "escopo",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "nomeNorm",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "candidatos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "escopo", "order": "ASCENDING" },
-        { "fieldPath": "selecaoId", "order": "ASCENDING" }
+        {
+          "fieldPath": "escopo",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "selecaoId",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "candidatos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "escopo", "order": "ASCENDING" },
-        { "fieldPath": "telefone", "order": "ASCENDING" }
+        {
+          "fieldPath": "escopo",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "telefone",
+          "order": "ASCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "candidatos",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "escopo", "order": "ASCENDING" },
-        { "fieldPath": "contratado", "order": "ASCENDING" }
+        {
+          "fieldPath": "escopo",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "contratado",
+          "order": "ASCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "uso",
+      "fieldPath": "eventos",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "uso",
+      "fieldPath": "leituras",
+      "indexes": []
+    }
+  ]
 }

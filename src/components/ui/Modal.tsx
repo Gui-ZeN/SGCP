@@ -18,6 +18,12 @@ interface Props {
   /** Ações, alinhadas à direita. */
   rodape?: ReactNode;
   largura?: 'sm' | 'md' | 'lg';
+  /**
+   * Nome da janela no registro de uso (lib/uso.ts). Padrão: o título, se for
+   * texto. Janela cujo título é o NOME de uma pessoa passa um rótulo fixo —
+   * senão o nome ia para o registro (revisão de segurança de 18/11/2026).
+   */
+  uso?: string;
   children: ReactNode;
 }
 
@@ -27,7 +33,7 @@ const LARGURA = { sm: 440, md: 640, lg: 860 };
 // (editar aberto por cima dos detalhes não pode levar os detalhes junto).
 const pilha: object[] = [];
 
-export function Modal({ titulo, antes, aoFechar, rodape, largura = 'md', children }: Props) {
+export function Modal({ titulo, antes, aoFechar, rodape, largura = 'md', uso, children }: Props) {
   const idTitulo = useId();
   const caixa = useRef<HTMLDivElement>(null);
   const fechar = useRef(aoFechar);
@@ -59,6 +65,7 @@ export function Modal({ titulo, antes, aoFechar, rodape, largura = 'md', childre
         role="dialog"
         aria-modal="true"
         aria-labelledby={idTitulo}
+        data-uso={uso ?? (typeof titulo === 'string' ? titulo : undefined)}
         tabIndex={-1}
         style={{ maxWidth: LARGURA[largura] }}
       >

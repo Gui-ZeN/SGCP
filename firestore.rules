@@ -656,6 +656,44 @@ service cloud.firestore {
     }
 
     // =====================================================================
+    //  USO (registro de uso do sistema, 18/11/2026) — lib/uso.ts
+    //  Um lote por minuto de sessão. Grava só quem está logado e cadastrado,
+    //  em nome próprio; só o Administrador lê; ninguém altera nem apaga — o
+    //  banco apaga sozinho em 90 dias (TTL em `expiraEm`, que por isso tem de
+    //  ser timestamp: número escaparia do TTL para sempre).
+    //  ⚠️ Regra não percorre lista: o CONTEÚDO dos eventos não é validado
+    //  aqui. Quem garante que não vai nome nem texto digitado é o cliente
+    //  (utils/usoLimpeza); o teto é a contagem de itens e o 1 MB do documento.
+    // =====================================================================
+    function usoValido(d) {
+      return d.keys().hasAll(['email', 'sessao', 'de', 'ate', 'criadoEm', 'expiraEm', 'escopo', 'versao', 'eventos', 'leituras'])
+        && d.keys().hasOnly(['email', 'sessao', 'de', 'ate', 'criadoEm', 'expiraEm', 'escopo', 'versao', 'eventos', 'leituras'])
+        && d.email == request.auth.token.email
+        && d.sessao is string && d.sessao.matches('^[A-Za-z0-9_-]{1,40}$')
+        && d.de is int && d.ate is int && d.de <= d.ate && d.ate - d.de <= 86400000
+        // Preso ao relógio do servidor: sem isto dava para encher um dia
+        // qualquer de lotes forjados e esconder os outros da tela do Admin.
+        // 7 dias para trás: o lote que esperou na fila offline.
+        && d.ate <= request.time.toMillis() + 300000
+        && d.ate >= request.time.toMillis() - 7 * 86400000
+        && d.criadoEm == request.time
+        // 85–91 dias: tolera o relógio do cliente e o lote que esperou na fila offline.
+        && d.expiraEm is timestamp
+        && d.expiraEm >= request.time + duration.value(85, 'd')
+        && d.expiraEm <= request.time + duration.value(91, 'd')
+        // A unidade é a de quem grava (o Admin lê as duas: null).
+        && (isAdmin() ? (d.escopo == null || d.escopo in ['colegio', 'universidade']) : d.escopo == minhaUnidade())
+        && d.versao is string && d.versao.size() <= 40
+        && d.eventos is list && d.eventos.size() <= 400
+        && d.leituras is list && d.leituras.size() <= 100;
+    }
+    match /uso/{loteId} {
+      allow read: if isAdmin();
+      allow create: if isAppUser() && isValidId(loteId) && usoValido(incoming());
+      allow update, delete: if false;
+    }
+
+    // =====================================================================
     //  NEGAÇÃO PADRÃO  — qualquer outro caminho é bloqueado.
     // =====================================================================
     match /{document=**} {

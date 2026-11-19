@@ -472,6 +472,7 @@ export const EntrevistasSection: React.FC<EntrevistasSectionProps> = ({
       {viewingRecord && (
         <Modal
           titulo={viewingRecord.colaborador}
+          uso="Entrevista de desligamento"
           antes={<>Entrevista nº {viewingRecord.codigo} · {viewingRecord.dataEntrevista}</>}
           aoFechar={() => setViewingRecord(null)}
           rodape={canManage ? <>
