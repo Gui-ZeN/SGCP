@@ -32,7 +32,7 @@ import {
 } from 'firebase/firestore';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import firebaseConfig from '../firebase-applet-config.json';
-import { chaveDaConsulta, registrarAssinatura, registrarResposta, registrarLeituraAvulsa } from './usoLeituras';
+import { chaveDaConsulta, registrarAssinatura, registrarResposta, registrarLeituraAvulsa, origemAtual, AO_VIVO } from './usoLeituras';
 
 // Support Vercel environment variables or local applet configs seamlessly
 const finalFirebaseConfig = {
@@ -192,15 +192,20 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 // aparecia com 0 documentos (auditoria de 18/11/2026). A do app fica intacta.
 function onSnapshotContado(ref: any, ...resto: any[]) {
   const q = chaveDaConsulta(ref);
-  registrarAssinatura(q);
+  // A ação que abriu a consulta, guardada AGORA: a resposta chega depois,
+  // quando a pessoa talvez já tenha feito outra coisa (01/12/2026).
+  const o = origemAtual();
+  registrarAssinatura(q, Date.now(), o);
   let espia: (() => void) | null = null;
   try {
     let primeira = true;
     espia = (onSnapshot as any)(ref, { includeMetadataChanges: true }, (s: any) => {
       try {
         if (s?.metadata?.fromCache) return;
-        // 1ª resposta do servidor: o resultado inteiro; depois, só o que mudou.
-        registrarResposta(q, primeira ? (typeof s?.size === 'number' ? s.size : 1) : (typeof s?.docChanges === 'function' ? s.docChanges().length : 1));
+        // 1ª resposta do servidor: o resultado inteiro, na conta da ação que
+        // abriu; depois, só o que mudou, na conta "ao vivo".
+        if (primeira) registrarResposta(q, typeof s?.size === 'number' ? s.size : 1, o, typeof s?.docChanges === 'function' ? s.docChanges().length : 1);
+        else registrarResposta(q, typeof s?.docChanges === 'function' ? s.docChanges().length : 1, AO_VIVO);
         primeira = false;
       } catch { /* contar nunca derruba a tela */ }
     }, () => { /* o erro é da escuta do app, que trata */ });
@@ -209,8 +214,9 @@ function onSnapshotContado(ref: any, ...resto: any[]) {
   return () => { try { espia?.(); } catch { /* idem */ } return u(); };
 }
 const getDocsContado = (async (q: any) => {
+  const o = origemAtual();
   const s = await getDocs(q);
-  try { if (!s.metadata?.fromCache) registrarLeituraAvulsa(chaveDaConsulta(q), s.size); } catch { /* idem */ }
+  try { if (!s.metadata?.fromCache) registrarLeituraAvulsa(chaveDaConsulta(q), s.size, o); } catch { /* idem */ }
   return s;
 }) as typeof getDocs;
 

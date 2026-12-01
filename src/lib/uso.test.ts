@@ -124,6 +124,60 @@ describe('registro de uso', () => {
     off();
   });
 
+  it('cada consulta leva a ação que a abriu: entrar, trocar de tela; fechar janela e erro não mudam a origem', () => {
+    const off = iniciarUso('a@x.com', 'colegio');
+    registrarAssinatura('vagas?escopo==colegio');
+    (location as any).hash = '#/selecoes?id=123'; fire(winH, 'hashchange');
+    registrarAssinatura('candidatos?escopo==colegio&selecaoId==');
+    fire(winH, 'error', { message: 'x' });
+    registrarAssinatura('selecoes?escopo==colegio');
+    vi.advanceTimersByTime(60_000);
+    expect(gravados[0].leituras.map((l: any) => [l.q, l.o])).toEqual([
+      ['vagas?escopo==colegio', 'inicio'],
+      ['candidatos?escopo==colegio&selecaoId==', 'tela #/selecoes?id=…'],
+      ['selecoes?escopo==colegio', 'tela #/selecoes?id=…'],
+    ]);
+    off();
+    // Nova entrada no sistema volta a ser "inicio".
+    const off2 = iniciarUso('a@x.com', 'colegio');
+    registrarAssinatura('vagas?escopo==colegio');
+    vi.advanceTimersByTime(60_000);
+    expect(gravados.at(-1).leituras[0].o).toBe('inicio');
+    off2();
+    (location as any).hash = '#/vagas?pessoa=Maria';
+  });
+
+  it('popstate (vem ANTES do hashchange) já marca a tela nova; o ouvinte sai no desligar', () => {
+    const off = iniciarUso('a@x.com', 'colegio');
+    fire(docH, 'click', { target: { closest: () => ({ getAttribute: () => null, innerText: 'Salvar', tagName: 'BUTTON', closest: () => null }) } });
+    // Voltar do navegador: popstate → (App renderiza e abre a consulta) → hashchange.
+    (location as any).hash = '#/inicio';
+    fire(winH, 'popstate');
+    registrarAssinatura('vagas?escopo==colegio');
+    fire(winH, 'hashchange');
+    vi.advanceTimersByTime(60_000);
+    expect(gravados[0].leituras.map((l: any) => l.o)).toEqual(['tela #/inicio']);
+    off();
+    expect(winH.popstate).toHaveLength(0);
+    (location as any).hash = '#/vagas?pessoa=Maria';
+  });
+
+  it('origem do clique = o mesmo texto limpo do evento (link com dado na rota; botão dentro de linha)', () => {
+    const off = iniciarUso('a@x.com', 'colegio');
+    const link = { getAttribute: (a: string) => (a === 'href' ? '#/vagas?pessoa=Maria' : null), innerText: 'Maria', tagName: 'A', closest: () => null };
+    fire(docH, 'click', { target: { closest: () => link } });
+    registrarAssinatura('vagas?escopo==colegio');
+    const naLinha = { getAttribute: () => null, innerText: 'Joana', tagName: 'BUTTON', closest: () => ({}) };
+    fire(docH, 'click', { target: { closest: () => naLinha } });
+    registrarAssinatura('candidatos?escopo==colegio');
+    vi.advanceTimersByTime(60_000);
+    const cliques = gravados[0].eventos.filter((e: any) => e.k === 'clique').map((e: any) => e.r);
+    expect(cliques).toEqual(['#/vagas?pessoa=…', '(item da lista)']);
+    expect(gravados[0].leituras.map((l: any) => l.o)).toEqual(cliques.map((r: string) => `clique ${r}`));
+    expect(JSON.stringify(gravados[0])).not.toMatch(/Maria|Joana/);
+    off();
+  });
+
   it('erro com dado pessoal sai limpo', () => {
     const off = iniciarUso('a@x.com', 'colegio');
     fire(winH, 'unhandledrejection', { reason: { message: 'Falha com Maria Souza (85) 98888-7777 maria@x.com' } });

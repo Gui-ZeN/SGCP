@@ -46,14 +46,20 @@ describe('embrulho de leitura (registro de uso)', () => {
     expect(chamadas.filter(c => c[1] === o || c[2] === o).map(c => c.slice(1))).toEqual([[o], [opts, o]]);
   });
 
-  it('a espiã conta a 1ª resposta do servidor inteira e depois só o que mudou; cache não conta', () => {
+  it('a espiã conta a 1ª resposta do servidor inteira (na ação que abriu) e depois só o que mudou ("ao vivo"); cache não conta', () => {
+    L.marcarOrigem('tela #/vagas');
     fb.onSnapshot(vagas, () => {});
+    L.marcarOrigem('clique Outra coisa'); // a pessoa seguiu; a resposta ainda é de quem abriu
     const espia = chamadas.find(c => c[1]?.includeMetadataChanges === true)!;
     const cb = espia[2];
     cb({ metadata: { fromCache: true }, size: 50, docChanges: () => new Array(50) });  // cache: grátis
     cb({ metadata: { fromCache: false }, size: 50, docChanges: () => [] });              // servidor confirma, sem mudança
     cb({ metadata: { fromCache: false }, size: 51, docChanges: () => [1, 2] });          // 2 mudaram
-    expect(L.esvaziarLeituras()).toEqual([{ q: 'vagas', a: 1, s: 2, d: 52, g: 0, gd: 0 }]);
+    // 1ª resposta: teto 50 (a lista), piso 0 (nada mudou em relação ao cache).
+    expect(L.esvaziarLeituras()).toEqual([
+      { q: 'vagas', o: 'tela #/vagas', a: 1, s: 1, d: 50, dm: 0, g: 0, gd: 0 },
+      { q: 'vagas', o: 'ao vivo', a: 0, s: 1, d: 2, dm: 2, g: 0, gd: 0 },
+    ]);
   });
 
   it('erro do app sobe igual; erro da espiã não chega ao app', () => {
@@ -66,10 +72,13 @@ describe('embrulho de leitura (registro de uso)', () => {
     expect(err).not.toHaveBeenCalled();
   });
 
-  it('getDocs: mesmo snapshot, erro propagado, contado', async () => {
-    const s = await fb.getDocs({ type: 'query', _query: { path: { segments: ['c'] } } });
+  it('getDocs: mesmo snapshot, erro propagado, contado na ação de quando foi pedido', async () => {
+    L.marcarOrigem('clique Buscar');
+    const p = fb.getDocs({ type: 'query', _query: { path: { segments: ['c'] } } });
+    L.marcarOrigem('tela #/vagas'); // mudou de tela antes de a resposta chegar
+    const s = await p;
     expect(s.marca).toBe('snap');
     await expect(fb.getDocs('ERRO')).rejects.toThrow('boom');
-    expect(L.esvaziarLeituras()).toEqual([{ q: 'c', a: 0, s: 0, d: 0, g: 1, gd: 3 }]);
+    expect(L.esvaziarLeituras()).toEqual([{ q: 'c', o: 'clique Buscar', a: 0, s: 0, d: 0, dm: 0, g: 1, gd: 3 }]);
   });
 });

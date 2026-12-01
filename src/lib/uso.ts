@@ -12,7 +12,7 @@
  */
 import { Timestamp } from 'firebase/firestore';
 import { db, isFirebaseEnabled, collection, addDoc, serverTimestamp } from './firebase';
-import { esvaziarLeituras, ouvirAlarme } from './usoLeituras';
+import { esvaziarLeituras, ouvirAlarme, marcarOrigem } from './usoLeituras';
 import { rotaSemValores, semDadoPessoal, rotuloDoClique, rotuloDaEscolha, tituloDaJanela } from '../utils/usoLimpeza';
 
 export type EventoDeUso =
@@ -44,8 +44,21 @@ const ondeEsta = (t = Date.now()): EventoDeUso[] => [
   ...(document.hidden ? [{ t, k: 'oculta' as const }] : []),
 ];
 
+/**
+ * A ação que vira a "origem" das consultas abertas a seguir (01/12/2026): o
+ * mesmo texto, já limpo, que o evento grava. Fechar janela, ocultar aba e erro
+ * não abrem consulta — não mudam a origem.
+ */
+export function origemDe(e: EventoDeUso): string | null {
+  if (e.k === 'tela' || e.k === 'clique' || e.k === 'escolha') return `${e.k} ${e.r}`;
+  if (e.k === 'janela' && e.v === 'abriu') return `janela ${e.r}`;
+  return null;
+}
+
 function anotar(e: EventoDeUso) {
   if (!sessao) return;
+  const o = origemDe(e);
+  if (o) marcarOrigem(o);
   sessao.eventos.push(e);
   if (sessao.eventos.length >= MAX_EVENTOS) gravarLote();
 }
@@ -95,8 +108,15 @@ export function iniciarUso(email: string, escopo: string | null): () => void {
   // "inicio" fica fora do contexto: o 1º lote sempre sai (marca a entrada).
   sessao = { email, escopo, id: Math.random().toString(36).slice(2, 12) + agora0.toString(36), de: agora0, eventos: [{ t: agora0, k: 'inicio' }, ...ondeEsta(agora0)], contexto: 0 };
   esvaziarLeituras(); // o que leu antes do login não é desta sessão
+  marcarOrigem('inicio'); // o que abre ao entrar é o custo de entrar
 
   const aoMudarRota = () => anotar({ t: Date.now(), k: 'tela', r: rotaSemValores(location.hash) });
+  // ⚠️ A origem da tela nova vem do popstate, que o navegador dispara ANTES do
+  // hashchange. No hashchange já era tarde: o ouvinte do App roda primeiro, o
+  // React renderiza na hora e o useEffect abre a consulta — que ficava com
+  // "clique #/vagas" ou, no Voltar, com a ação anterior ("clique Salvar")
+  // (auditoria de 01/12/2026, provado no Chrome com React 19).
+  const aoNavegar = () => marcarOrigem(`tela ${rotaSemValores(location.hash)}`);
   const aoClicar = (ev: MouseEvent) => {
     const el = (ev.target as Element | null)?.closest?.('button, a, [role="button"], [role="tab"], summary');
     if (!el) return;
@@ -129,6 +149,7 @@ export function iniciarUso(email: string, escopo: string | null): () => void {
     for (const [d, r] of abertas) if (!agora.has(d)) { abertas.delete(d); anotar({ t: Date.now(), k: 'janela', r, v: 'fechou' }); }
   });
 
+  window.addEventListener('popstate', aoNavegar);
   window.addEventListener('hashchange', aoMudarRota);
   document.addEventListener('click', aoClicar, true);
   document.addEventListener('change', aoEscolher, true);
@@ -147,6 +168,7 @@ export function iniciarUso(email: string, escopo: string | null): () => void {
     clearInterval(relogio);
     ouvirAlarme(null);
     observador.disconnect();
+    window.removeEventListener('popstate', aoNavegar);
     window.removeEventListener('hashchange', aoMudarRota);
     document.removeEventListener('click', aoClicar, true);
     document.removeEventListener('change', aoEscolher, true);

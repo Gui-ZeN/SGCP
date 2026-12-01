@@ -5,6 +5,11 @@
 import type { EventoDeUso } from '../lib/uso';
 import type { LeituraDaConsulta } from '../lib/usoLeituras';
 
+/** Como está no banco: os lotes de antes de 01/12/2026 não têm a origem (`o`) nem o piso (`dm`). */
+export type LeituraGravada = Omit<LeituraDaConsulta, 'o' | 'dm'> & { o?: string; dm?: number };
+/** No resumo por pessoa, cada consulta junta todas as origens. */
+type LeituraSomada = Omit<LeituraDaConsulta, 'o' | 'dm'>;
+
 export interface LoteDeUso {
   email: string;
   sessao: string;
@@ -12,7 +17,7 @@ export interface LoteDeUso {
   de: number;
   ate: number;
   eventos: EventoDeUso[];
-  leituras: LeituraDaConsulta[];
+  leituras: LeituraGravada[];
 }
 
 export interface UsoDaPessoa {
@@ -27,7 +32,7 @@ export interface UsoDaPessoa {
   erros: number;
   alarmes: number;
   docsLidos: number;
-  consultas: LeituraDaConsulta[];
+  consultas: LeituraSomada[];
   eventos: (EventoDeUso & { sessao: string })[];
 }
 
@@ -54,7 +59,7 @@ export function resumirUso(lotes: LoteDeUso[]): UsoDaPessoa[] {
 
   return [...porPessoa.entries()].map(([email, seus]) => {
     const telas = new Map<string, number>();
-    const consultas = new Map<string, LeituraDaConsulta>();
+    const consultas = new Map<string, LeituraSomada>();
     const eventos: UsoDaPessoa['eventos'] = [];
     const vistos: [number, number][] = [];
 

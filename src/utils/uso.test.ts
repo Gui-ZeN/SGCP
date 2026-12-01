@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { rotaSemValores, semDadoPessoal, rotuloDoClique, rotuloDaEscolha, tituloDaJanela } from './usoLimpeza';
 import { resumirUso, OCIOSO_MS, type LoteDeUso } from './usoResumo';
-import { chaveDaConsulta, registrarAssinatura, registrarResposta, registrarLeituraAvulsa, esvaziarLeituras, ouvirAlarme, ASSINATURAS_DE_LOOP } from '../lib/usoLeituras';
+import { chaveDaConsulta, registrarAssinatura, registrarResposta, registrarLeituraAvulsa, esvaziarLeituras, ouvirAlarme, ASSINATURAS_DE_LOOP, marcarOrigem, MAX_LEITURAS } from '../lib/usoLeituras';
 
 describe('limpeza do registro de uso (nada pessoal vai para o banco)', () => {
   it('rota perde os valores, fica com as chaves', () => {
@@ -55,10 +55,38 @@ describe('leituras por consulta', () => {
     expect(chaveDaConsulta(null)).toBe('?');
   });
   it('soma assinaturas, respostas e leituras avulsas, e zera ao esvaziar', () => {
+    marcarOrigem('tela #/vagas');
     registrarAssinatura('vagas'); registrarResposta('vagas', 261); registrarResposta('vagas', 0);
     registrarLeituraAvulsa('candidatos', 40);
-    expect(esvaziarLeituras()).toEqual([{ q: 'vagas', a: 1, s: 1, d: 261, g: 0, gd: 0 }, { q: 'candidatos', a: 0, s: 0, d: 0, g: 1, gd: 40 }]);
+    expect(esvaziarLeituras()).toEqual([{ q: 'vagas', o: 'tela #/vagas', a: 1, s: 1, d: 261, dm: 261, g: 0, gd: 0 }, { q: 'candidatos', o: 'tela #/vagas', a: 0, s: 0, d: 0, dm: 0, g: 1, gd: 40 }]);
     expect(esvaziarLeituras()).toEqual([]);
+  });
+  it('a mesma consulta aberta por ações diferentes fica em linhas separadas, cada uma com a sua', () => {
+    marcarOrigem('tela #/selecoes');
+    registrarAssinatura('candidatos'); registrarResposta('candidatos', 900);
+    marcarOrigem('janela Ficha da pessoa');
+    registrarAssinatura('candidatos'); registrarResposta('candidatos', 5);
+    // A resposta que chega depois fica com a origem de quando a consulta ABRIU.
+    registrarResposta('candidatos', 30, 'tela #/selecoes');
+    expect(esvaziarLeituras()).toEqual([
+      { q: 'candidatos', o: 'tela #/selecoes', a: 1, s: 2, d: 930, dm: 930, g: 0, gd: 0 },
+      { q: 'candidatos', o: 'janela Ficha da pessoa', a: 1, s: 1, d: 5, dm: 5, g: 0, gd: 0 },
+    ]);
+  });
+  it(`passou de ${MAX_LEITURAS} linhas: ficam as que mais leram e o resto vira "(outras)" — a regra recusaria o lote inteiro`, () => {
+    for (let i = 0; i < 150; i++) { marcarOrigem(`clique b${i}`); registrarAssinatura('c'); registrarResposta('c', i + 1); }
+    const saida = esvaziarLeituras();
+    expect(saida).toHaveLength(MAX_LEITURAS);
+    expect(saida[0]).toMatchObject({ o: 'clique b149', d: 150 });
+    const outras = saida.at(-1)!;
+    expect(outras).toMatchObject({ q: '(outras)', o: '(várias)', a: 150 - (MAX_LEITURAS - 1) });
+    // Nada se perde na soma.
+    expect(saida.reduce((t, c) => t + c.d, 0)).toBe((150 * 151) / 2);
+  });
+  it('origem longa é cortada', () => {
+    marcarOrigem('tela ' + 'x'.repeat(200));
+    registrarAssinatura('v');
+    expect(esvaziarLeituras()[0].o).toHaveLength(80);
   });
   it(`${ASSINATURAS_DE_LOOP} assinaturas da mesma consulta em 1 min dão UM alarme por minuto`, () => {
     const alarmes: string[] = [];
