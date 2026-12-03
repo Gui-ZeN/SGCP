@@ -68,6 +68,12 @@ interface VacancyTableProps {
   logsDesde?: string;
   onCarregarLogsAnteriores?: () => void;
   /**
+   * Avisa que o histórico de uma vaga foi aberto (03/12/2026): o log de
+   * auditoria só começa a ser lido aqui, e não ao entrar em Vagas — a escuta
+   * de 45 dias custava ~2,7 mil unidades por sessão, usada ou não.
+   */
+  aoAbrirHistorico?: () => void;
+  /**
    * Seleções do escopo. Vaga com seleção ligada tem o funil calculado delas
    * (decisão de 23/09/2026: automático) — ninguém digita chamados/compareceram/
    * aprovados. Sem seleção ligada, o funil segue digitado como antes.
@@ -113,6 +119,7 @@ export const VacancyTable: React.FC<VacancyTableProps> = ({
   logs,
   logsDesde,
   onCarregarLogsAnteriores,
+  aoAbrirHistorico,
   selecoes = [],
   abrirSelecao,
   requisicoes,
@@ -179,6 +186,8 @@ export const VacancyTable: React.FC<VacancyTableProps> = ({
   // Canceladas (27/10/2026): num canto à parte, escondidas até pedir.
   const [verCanceladas, setVerCanceladas] = useState(false);
   const [selectedDetailsVaga, setSelectedDetailsVaga] = useState<Vaga | null>(null);
+  const abriuDetalhes = !!selectedDetailsVaga;
+  useEffect(() => { if (abriuDetalhes) aoAbrirHistorico?.(); }, [abriuDetalhes]); // eslint-disable-line react-hooks/exhaustive-deps
   // Botões de filtro: somam entre si (Em andamento + Atrasadas…). Nenhum = todas.
   const [statusGroupFilter, setStatusGroupFilter] = useState<('ATIVAS' | 'CONCLUIDAS' | 'ALERTA_SLA')[]>([]);
 

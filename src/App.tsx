@@ -258,7 +258,11 @@ export default function App() {
   // Log com unidade (fase 2 do isolamento): o Coordenador só lê a dele. O
   // Admin carimba a unidade da sede escolhida na tela, salvo quando a ação
   // conhece a do registro (entrevistas, consultas).
-  const { logs, logAction, alcance: alcanceLogs, corte: corteLogs, carregarAnteriores: carregarLogsAnteriores } = useLogs(user, (isAdmin || isCoord) && viu('vagas', 'selecoes', 'admin'), userRegiao, {
+  // ⚠️ Só onde é usado (03/12/2026): Resumo do Dia, Admin (Auditoria) e o
+  // histórico de uma vaga aberta. Antes abria ao entrar em Vagas, e a escuta
+  // de 45 dias custava ~2,7 mil unidades de leitura por sessão, usada ou não.
+  const [historicoDeVagaAberto, setHistoricoDeVagaAberto] = useState(false);
+  const { logs, logAction, alcance: alcanceLogs, corte: corteLogs, carregarAnteriores: carregarLogsAnteriores } = useLogs(user, (isAdmin || isCoord) && (viu('selecoes', 'admin') || historicoDeVagaAberto), userRegiao, {
     leitura: escopoLeitor,
     autor: escopoParaGravar(escopoLeitor, sedes || [], selectedSede),
     pronto: escopoPronto,
@@ -1705,6 +1709,7 @@ export default function App() {
               logs={logs}
               logsDesde={logsDesde}
               onCarregarLogsAnteriores={carregarTodosOsLogs}
+              aoAbrirHistorico={() => setHistoricoDeVagaAberto(true)}
               requisicoes={podeVerRequisicoes ? requisicoes : undefined}
               podeVerSelecoes={podeVerSelecoes}
               // O Kanban conduz os candidatos (nomes = só o RH, sem Visualizador).
