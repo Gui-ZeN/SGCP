@@ -46,3 +46,8 @@ export async function exportToXlsx(
     stickyRowsCount: 1
   }).toFile(fileName);
 }
+
+/** Várias abas num arquivo só (ex.: utils/excelDoMes.ts). Lança em caso de erro. */
+export async function exportarAbas(fileName: string, abas: { sheet: string; columns: { width: number }[]; data: XlsxCell[][]; stickyRowsCount?: number }[]): Promise<void> {
+  await writeXlsxFile(abas as any).toFile(fileName);
+}

@@ -1,0 +1,115 @@
+import { describe, it, expect } from 'vitest';
+import { excelDoMes, selecoesDoExcel, pessoasNoExcel, type Celula } from './excelDoMes';
+import type { Candidato, Selecao } from '../types';
+
+const sel = (p: Partial<Selecao>) => ({ id: 's', data: '10/09/2026', cargo: 'ASG', sede: 'ALDEOTA', responsavel: '', origem: 'geral',
+  convocados: 5, compareceram: 4, ausentes: 1, contratados: 0, desistiram: 0, numerosPelaLista: true, ...p }) as Selecao;
+const cand = (p: Partial<Candidato>) => ({ id: Math.random().toString(36), selecaoId: 's', data: '10/09/2026', nome: 'X', resultado: 'aprovado', ...p }) as Candidato;
+const valores = (linha: Celula[]) => linha.map(c => c.value);
+/** As linhas da tabela que começa com o cabeçalho `titulo`, até a linha vazia. */
+const bloco = (dados: Celula[][], titulo: string) => {
+  const i = dados.findIndex(l => l[0]?.value === titulo);
+  const fim = dados.findIndex((l, j) => j > i && l.length === 0);
+  return dados.slice(i, fim === -1 ? undefined : fim).map(valores);
+};
+
+describe('selecoesDoExcel (de quais seleções se leem os candidatos)', () => {
+  it('só as realizadas do mês — aceita data com hora e dia sem zero (o candidato pode não ter dataISO)', () => {
+    const s = [
+      sel({ id: 'a', data: '10/09/2026' }),
+      sel({ id: 'b', data: '1/09/2026' }),
+      sel({ id: 'c', data: '20/09/2026 08:00' }),
+      sel({ id: 'ag', status: 'agendado' }),
+      sel({ id: 'out', data: '10/08/2026' }),
+    ];
+    expect(selecoesDoExcel(s, 2026, 9).map(x => x.id).sort()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('pessoasNoExcel (o número que vai para o registro do download)', () => {
+  it('conta as linhas da aba Pessoas; mês vazio dá 0, não 1', () => {
+    const cheio = excelDoMes({ ano: 2026, mes: 9, unidade: 'Colégio', selecoes: [sel({ id: 'a' })], vagasConcluidas: 0,
+      candidatos: [cand({ selecaoId: 'a', contratado: 'nao' }), cand({ selecaoId: 'a', resultado: 'desistiu' }), cand({ selecaoId: 'a', contratado: 'sim' })] });
+    expect(pessoasNoExcel(cheio)).toBe(2);
+    const vazio = excelDoMes({ ano: 2026, mes: 9, unidade: 'Colégio', selecoes: [sel({ id: 'a' })], candidatos: [], vagasConcluidas: 0 });
+    expect(pessoasNoExcel(vazio)).toBe(0);
+  });
+});
+
+describe('excelDoMes', () => {
+  const selecoes = [
+    sel({ id: 'a', cargo: 'ASG', sede: 'ALDEOTA', contratados: 2, desistiram: 2, motivos: { 'horario da vaga': 1 } }),
+    sel({ id: 'b', cargo: 'Recepcionista', sede: 'SUL', data: '20/09/2026', contratados: 1, desistiram: 0 }),
+    sel({ id: 'ag', cargo: 'ASG', status: 'agendado', desistiram: 1 }),          // agendada: fora, como no PDF
+    sel({ id: 'out', data: '10/08/2026', contratados: 9 }),                       // outro mês
+  ];
+  const candidatos = [
+    cand({ selecaoId: 'a', nome: 'Bruna', contratado: 'nao', motivoNaoContratado: 'Não passou nos testes' }),
+    cand({ selecaoId: 'a', nome: 'Ana', contratado: 'nao' }),
+    cand({ selecaoId: 'a', nome: 'Caio', resultado: 'desistiu', motivo: 'Horário da vaga' }),
+    cand({ selecaoId: 'a', nome: 'Davi', resultado: 'desistiu' }),
+    cand({ selecaoId: 'a', nome: 'Edu', contratado: 'sim' }),                     // contratado: não vai para Pessoas
+    cand({ selecaoId: 'b', nome: 'Fabi', data: '20/09/2026', contratado: 'nao', motivoNaoContratado: 'Motivo antigo fora da lista' }),
+    cand({ selecaoId: 'ag', nome: 'Gil', contratado: 'nao' }),                    // seleção agendada
+    cand({ selecaoId: 'outra-unidade', nome: 'Hugo', contratado: 'nao' }),       // seleção fora do recorte
+  ];
+  const [resumo, pessoas] = excelDoMes({ ano: 2026, mes: 9, unidade: 'Universidade', selecoes, candidatos, vagasConcluidas: 7 });
+
+  it('duas abas, com os nomes combinados', () => {
+    expect([resumo.sheet, pessoas.sheet]).toEqual(['Resumo do mês', 'Pessoas']);
+  });
+
+  it('resumo por sede e por cargo: só as seleções realizadas do mês; não contratados vêm da lista de nomes', () => {
+    expect(valores(resumo.data[0])).toEqual(['Seleções de setembro de 2026 — Universidade']);
+    expect(valores(resumo.data[2])).toEqual(['Vagas concluídas no mês (o "contratados" do PDF)', 7]);
+    expect(bloco(resumo.data, 'Sede')).toEqual([
+      ['Sede', 'Seleções', 'Contratados', 'Não contratados', 'Desistências'],
+      ['ALDEOTA', 1, 2, 2, 2],
+      ['SUL', 1, 1, 1, 0],
+      ['Total', 2, 3, 3, 2],
+    ]);
+    expect(bloco(resumo.data, 'Cargo')).toEqual([
+      ['Cargo', 'Seleções', 'Contratados', 'Não contratados', 'Desistências'],
+      ['ASG', 1, 2, 2, 2],
+      ['Recepcionista', 1, 1, 1, 0],
+      ['Total', 2, 3, 3, 2],
+    ]);
+  });
+
+  it('motivos: da lista na grafia dela, o de fora como foi escrito, e quem ficou sem motivo', () => {
+    expect(bloco(resumo.data, 'Motivo da não contratação')).toEqual([
+      ['Motivo da não contratação', 'Quantidade'],
+      ['Motivo antigo fora da lista', 1],
+      ['Não passou nos testes', 1],
+      ['Sem motivo informado', 1],
+      ['Total', 3],
+    ]);
+    // Desistências pelos números da seleção, como o PDF (2 desistiram, 1 com motivo).
+    expect(bloco(resumo.data, 'Motivo da desistência')).toEqual([
+      ['Motivo da desistência', 'Quantidade'],
+      ['Horário da vaga', 1],
+      ['Sem motivo informado', 1],
+      ['Total', 2],
+    ]);
+  });
+
+  it('pessoas: uma linha por não contratado ou desistente, por data, cargo e nome', () => {
+    expect(pessoas.data.map(valores)).toEqual([
+      ['Data', 'Nome', 'Cargo', 'Sede', 'Resultado', 'Contratação', 'Motivo da desistência', 'Motivo da não contratação'],
+      ['10/09/2026', 'Ana', 'ASG', 'ALDEOTA', 'Aprovado', 'Não contratado', null, 'Sem motivo informado'],
+      ['10/09/2026', 'Bruna', 'ASG', 'ALDEOTA', 'Aprovado', 'Não contratado', null, 'Não passou nos testes'],
+      ['10/09/2026', 'Caio', 'ASG', 'ALDEOTA', 'Desistiu', null, 'Horário da vaga', null],
+      ['10/09/2026', 'Davi', 'ASG', 'ALDEOTA', 'Desistiu', null, 'Sem motivo informado', null],
+      ['20/09/2026', 'Fabi', 'Recepcionista', 'SUL', 'Aprovado', 'Não contratado', null, 'Motivo antigo fora da lista'],
+    ]);
+  });
+
+  it('mês sem ninguém: as abas saem, com o aviso no lugar das linhas', () => {
+    const [r, p] = excelDoMes({ ano: 2026, mes: 9, unidade: 'Colégio', selecoes: [], candidatos: [], vagasConcluidas: 0 });
+    expect(bloco(r.data, 'Motivo da não contratação')).toEqual([['Motivo da não contratação', 'Quantidade'], ['Nenhum no mês', 0], ['Total', 0]]);
+    expect(p.data.map(valores)).toEqual([
+      ['Data', 'Nome', 'Cargo', 'Sede', 'Resultado', 'Contratação', 'Motivo da desistência', 'Motivo da não contratação'],
+      ['Nenhum candidato não contratado ou desistente neste mês.'],
+    ]);
+  });
+});

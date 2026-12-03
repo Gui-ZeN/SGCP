@@ -6,7 +6,7 @@ import type { Vaga, Experiencia, Selecao, Requisicao, Consulta, Integracao } fro
 import { diasNestaEtapa, vagaAtrasada } from './vaga';
 import { ehRealizada, estaAtrasada } from './selecao';
 import { diasEntre, toISOInput } from './date';
-import { desistentesSemMotivo } from './pendenciasDoMes';
+import { desistentesSemMotivo, naoContratadosSemMotivo } from './pendenciasDoMes';
 import { feriadosDoMes } from './feriados';
 import { avaliacoesAVencer, LIMITE_ATRASO_DIAS } from '../components/indicadores/AbaPessoas';
 
@@ -27,6 +27,8 @@ export interface PendenciasDoDia {
   selecoesSemConfirmar: Selecao[];
   /** Seleções com desistente sem motivo (só as que têm a lista de nomes: é onde o motivo é lançado). */
   desistentesSemMotivo: { s: Selecao; quantos: number }[];
+  /** Seleções com "Não contratado" sem motivo (mesma janela e mesma condição da desistência). */
+  naoContratadosSemMotivo: { s: Selecao; quantos: number }[];
   integracoesPendentes: { i: Integracao; dias: number }[];
   selecoesHoje: Selecao[];
   avaliacoes: { e: Experiencia; marco: string; dias: number }[];
@@ -54,6 +56,11 @@ export function pendenciasDoDia(entrada: {
       .filter(s => { const d = desde(s.data); return d !== null && d >= 1 && d <= MOTIVO_ATE_DIAS; })
       .sort((a, b) => ordemBR(a.data) - ordemBR(b.data))
       .map(s => ({ s, quantos: desistentesSemMotivo(s) })),
+    naoContratadosSemMotivo: selecoes
+      .filter(s => ehRealizada(s) && s.numerosPelaLista && naoContratadosSemMotivo(s) > 0)
+      .filter(s => { const d = desde(s.data); return d !== null && d >= 1 && d <= MOTIVO_ATE_DIAS; })
+      .sort((a, b) => ordemBR(a.data) - ordemBR(b.data))
+      .map(s => ({ s, quantos: naoContratadosSemMotivo(s) })),
     integracoesPendentes: integracoes
       .filter(i => i.status === 'Não realizado')
       .map(i => ({ i, dias: desde(i.admissao) ?? -1 }))

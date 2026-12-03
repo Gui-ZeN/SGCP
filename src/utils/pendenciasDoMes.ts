@@ -16,7 +16,7 @@ import { doMes, avaliacoesDoMes } from './relatorioMensal';
 
 export interface ItemPendente { id: string; principal: string; detalhe: string; link: string }
 export interface Pendencia {
-  id: 'agendadas' | 'semMotivo' | 'semLista' | 'experiencia' | 'integracao' | 'semConclusao' | 'semTempo' | 'semPresenca';
+  id: 'agendadas' | 'semMotivo' | 'semMotivoNaoContratado' | 'semLista' | 'experiencia' | 'integracao' | 'semConclusao' | 'semTempo' | 'semPresenca';
   titulo: string;
   /** Por que importa para o relatório. */
   efeito: string;
@@ -28,6 +28,10 @@ export interface Pendencia {
 /** Desistentes da seleção que não têm motivo lançado. */
 export const desistentesSemMotivo = (s: Pick<Selecao, 'desistiram' | 'motivos'>) =>
   Math.max(0, (Number(s.desistiram) || 0) - Object.values(s.motivos || {}).reduce((t, n) => t + (Number(n) || 0), 0));
+
+/** "Não contratados" da seleção sem motivo lançado (03/12/2026). Seleção recalculada antes disso não tem o campo: 0. */
+export const naoContratadosSemMotivo = (s: Pick<Selecao, 'naoContratados' | 'motivosNaoContratacao'>) =>
+  Math.max(0, (Number(s.naoContratados) || 0) - Object.values(s.motivosNaoContratacao || {}).reduce((t, n) => t + (Number(n) || 0), 0));
 
 /**
  * Onde a seleção se resolve, pela UNIDADE dela — não pelo perfil de quem
@@ -67,6 +71,10 @@ export function pendenciasDoMes(e: {
     itens: comDesistente.filter(s => s.numerosPelaLista).map(s => itemSel(s, `${desistentesSemMotivo(s)} sem motivo`)) });
   add({ id: 'semLista', titulo: 'Desistentes em seleção sem lista de nomes', efeito: 'o motivo só entra lançando os nomes do dia',
     itens: comDesistente.filter(s => !s.numerosPelaLista).map(s => itemSel(s, `${desistentesSemMotivo(s)} desistente(s)`)) });
+  // Só com a lista de nomes: é nela que o motivo da não contratação é lançado.
+  add({ id: 'semMotivoNaoContratado', titulo: 'Não contratados sem motivo', efeito: 'o Excel do mês sai com o motivo em branco',
+    itens: sel.filter(s => ehRealizada(s) && s.numerosPelaLista && naoContratadosSemMotivo(s) > 0)
+      .map(s => itemSel(s, `${naoContratadosSemMotivo(s)} sem motivo`)) });
 
   add({ id: 'experiencia', titulo: 'Avaliações de experiência vencidas sem desfecho', efeito: 'a participação da sede cai',
     itens: e.experiencias.flatMap(x => avaliacoesDoMes(x, e.ano, e.mes, e.hojeISO)

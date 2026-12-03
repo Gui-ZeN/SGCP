@@ -114,3 +114,38 @@ describe('motivo "Horário da vaga" (pedido do RH, 04/11/2026)', () => {
     expect(d.selecao.motivos).toEqual([{ name: 'Horário da vaga', total: 2 }]);
   });
 });
+
+import { MOTIVOS_NAO_CONTRATACAO } from './candidatos';
+import { comMudanca } from '../components/CandidatosDoDia';
+
+describe('motivo da não contratação (03/12/2026)', () => {
+  it('conta "Não contratado" e soma os motivos na chave normalizada, separados da desistência', () => {
+    const n = numerosDoDia([
+      c('aprovado', { contratado: 'nao', motivoNaoContratado: 'Não passou nos testes' }),
+      c('aprovado', { contratado: 'nao', motivoNaoContratado: 'Não passou nos testes' }),
+      c('aprovado', { contratado: 'nao' }),
+      c('desistiu', { contratado: 'nao', motivo: 'Horário da vaga', motivoNaoContratado: 'Vaga cancelada ou suspensa' }),
+    ]);
+    // Quem desistiu conta SÓ na desistência (Guilherme, 03/12/2026): o 4º fica de fora.
+    expect(n.naoContratados).toBe(3);
+    expect(n.motivosNaoContratacao).toEqual({ [normalizeKey('Não passou nos testes')]: 2 });
+    expect(n.motivos).toEqual({ 'horario da vaga': 1 });
+  });
+  it('desistente marcado "Não contratado": a gravação limpa o motivo de não contratação', () => {
+    const cand = { id: 'y', selecaoId: 's', data: '10/09/2026', nome: 'Bia', resultado: 'aprovado' as const, contratado: 'nao' as const, motivoNaoContratado: 'Não retornou o contato' };
+    expect(comMudanca(cand, { resultado: 'desistiu' }).motivoNaoContratado).toBe('');
+  });
+  it('motivo de quem NÃO está "Não contratado" não conta (campo esquecido de antes)', () => {
+    const n = numerosDoDia([c('aprovado', { contratado: 'sim', motivoNaoContratado: 'Não passou nos testes' })]);
+    expect(n).toMatchObject({ naoContratados: 0, motivosNaoContratacao: {} });
+  });
+  it('a lista é a aprovada pelo Guilherme', () => {
+    expect(MOTIVOS_NAO_CONTRATACAO).toHaveLength(9);
+    expect(MOTIVOS_NAO_CONTRATACAO).toContain('Vaga preenchida por outro candidato');
+  });
+  it('a gravação limpa o motivo quando sai de "Não contratado", e o mantém enquanto fica', () => {
+    const cand = { id: 'x', selecaoId: 's', data: '10/09/2026', nome: 'Ana', resultado: 'aprovado' as const, contratado: 'nao' as const, motivoNaoContratado: 'Não retornou o contato' };
+    expect(comMudanca(cand, { observacao: 'ok' }).motivoNaoContratado).toBe('Não retornou o contato');
+    expect(comMudanca(cand, { contratado: 'sim' }).motivoNaoContratado).toBe('');
+  });
+});

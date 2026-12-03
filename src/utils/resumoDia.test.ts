@@ -278,3 +278,12 @@ describe('contador apagado', () => {
     expect(totalContado('t1', [{ contagens: { t1: 2 } }, { contagens: { t1: 0 } }, { contagens: { t1: -1 } }, {}])).toBe(2);
   });
 });
+
+describe('download de planilha (EXPORTOU, 03/12/2026)', () => {
+  it('não vira relato: é auditoria, não trabalho do dia', () => {
+    const baixou = e({ acao: 'EXPORTOU', modulo: 'Indicadores', detalhes: 'Baixou o Excel de seleção de 11/2026 (Colégio), com 3 pessoa(s) na lista.' });
+    expect(relato([baixou])).toEqual([]);
+    const trabalho = e({ acao: 'CRIOU', modulo: 'Treinamentos', detalhes: 'Treinamento criado' });
+    expect(relato([trabalho, baixou])).toEqual(relato([trabalho]));
+  });
+});

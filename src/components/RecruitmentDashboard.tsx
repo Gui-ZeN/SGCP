@@ -19,7 +19,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { Printer, Presentation } from 'lucide-react';
-import type { Vaga, Treinamento, Experiencia, Entrevista, Turnover, Integracao, Selecao } from '../types';
+import type { Vaga, Treinamento, Experiencia, Entrevista, Turnover, Integracao, Selecao, Candidato } from '../types';
 import type { Sede } from '../hooks/useMetadata';
 import { SLA_META_DIAS } from '../constants/hr';
 import { diasNestaEtapa, vagaAtrasada } from '../utils/vaga';
@@ -59,6 +59,10 @@ interface RecruitmentDashboardProps {
   selecoes?: Selecao[];
   /** O relatório mensal aberto pelo endereço (#/indicadores?relatorio=1): o Voltar de uma pendência resolvida cai nele de novo. */
   relatorioAberto?: boolean;
+  /** Leitura dos candidatos das seleções do mês (o Excel do relatório). Ausente = não lê candidatos. */
+  lerCandidatos?: (selecaoIds: string[]) => Promise<Candidato[]>;
+  /** Registra o download do Excel na auditoria (sem nomes). */
+  aoBaixarExcel?: (info: { ano: number; mes: number; unidade: 'colegio' | 'universidade'; pessoas: number }) => Promise<void>;
 }
 
 const ABAS: { id: AbaId; rotulo: string }[] = [
@@ -74,7 +78,7 @@ const EM_ANDAMENTO = ['ABERTA', 'REABERTA', 'DOCUMENTAÇÃO'];
 
 export const RecruitmentDashboard: React.FC<RecruitmentDashboardProps> = ({
   vagas, treinamentos = [], experiencias = [], entrevistas = [], turnover = [], integracoes = [],
-  mostrarIntegracao = false, sedes = [], selecoes = [], userSede, isAdmin = false, relatorioAberto = false,
+  mostrarIntegracao = false, sedes = [], selecoes = [], userSede, isAdmin = false, relatorioAberto = false, lerCandidatos, aoBaixarExcel,
 }) => {
   const [aba, setAba] = useState<AbaId>('geral');
 
@@ -251,6 +255,8 @@ export const RecruitmentDashboard: React.FC<RecruitmentDashboardProps> = ({
           experiencias={sedeTravada ? f.experienciasSede : experiencias}
           integracoes={sedeTravada ? integracoes.filter(i => daSede(i.sede)) : integracoes}
           treinamentos={sedeTravada ? treinamentos.filter(t => sedesDaTurma(t).some(daSede)) : treinamentos} mostrarIntegracao={mostrarIntegracao}
+          lerCandidatos={lerCandidatos}
+          aoBaixarExcel={aoBaixarExcel}
           // replace: fechar não empilha uma volta que reabriria o relatório.
           aoFechar={() => { window.location.replace(linkPara('dashboard')); }} />
       )}

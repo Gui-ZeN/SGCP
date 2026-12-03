@@ -9,7 +9,7 @@
 import React, { useMemo, useState } from 'react';
 import type { Candidato, Selecao } from '../types';
 import {
-  RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, numerosDoDia,
+  RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, MOTIVOS_NAO_CONTRATACAO, numerosDoDia, naoContratadoDeFato,
   type ResultadoCandidato, type Contratacao,
 } from '../utils/candidatos';
 import { X, Trash2, UserPlus } from 'lucide-react';
@@ -17,7 +17,7 @@ import { ListaDeNomes, nomesPreenchidos } from './ui/ListaDeNomes';
 import { SeloBanco } from './banco/SeloBanco';
 import { BotaoNaoChamar } from './banco/BotaoNaoChamar';
 
-export type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'observacao'>;
+export type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>;
 
 interface Props {
   selecao: Selecao;
@@ -34,15 +34,37 @@ const campo = 'w-full min-w-0 text-xs px-2 py-1.5 border border-slate-200 rounde
 /**
  * O candidato inteiro com um campo trocado — é o que se grava. Campos
  * opcionais vão como '' e não undefined: undefined some da gravação e o valor
- * antigo fica. Motivo só existe para quem desistiu.
+ * antigo fica. Motivo só existe para quem desistiu; o da não contratação,
+ * para quem está "Não contratado".
  */
 export function comMudanca(c: Candidato, mudanca: Partial<Dados>): Dados {
   const d: Dados = {
     nome: c.nome, resultado: c.resultado, contratado: c.contratado || '',
-    motivo: c.motivo || '', observacao: c.observacao || '', ...mudanca,
+    motivo: c.motivo || '', motivoNaoContratado: c.motivoNaoContratado || '', observacao: c.observacao || '', ...mudanca,
   };
   if (d.resultado !== 'desistiu') d.motivo = '';
+  if (!naoContratadoDeFato(d)) d.motivoNaoContratado = '';
   return d;
+}
+
+/**
+ * O motivo da não contratação, logo abaixo da Contratação na MESMA célula —
+ * coluna nova faria a tabela rolar de lado (regra de 08/10/2026).
+ */
+export function MotivoNaoContratado({ c, className, disabled, onChange }: {
+  c: Candidato; className: string; disabled?: boolean; onChange: (motivo: string) => void;
+}) {
+  if (!naoContratadoDeFato(c)) return null; // desistiu: o motivo da desistência basta
+  const m = c.motivoNaoContratado || '';
+  return (
+    <select aria-label={`Motivo da não contratação de ${c.nome}`} disabled={disabled} className={`${className} mt-1`} value={m} title={m || undefined}
+      onChange={e => onChange(e.target.value)}>
+      <option value="">Sem motivo informado</option>
+      {MOTIVOS_NAO_CONTRATACAO.map(x => <option key={x} value={x}>{x}</option>)}
+      {/* Motivo antigo fora da lista continua visível, não some. */}
+      {m && !MOTIVOS_NAO_CONTRATACAO.includes(m) && <option value={m}>{m}</option>}
+    </select>
+  );
 }
 
 export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar, onRegistrar, onRemover, onFechar, confirmAction }) => {
@@ -155,6 +177,7 @@ export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar
                       onChange={e => salvar(c, { contratado: e.target.value as Contratacao })}>
                       {CONTRATACOES.map(o => <option key={o.id} value={o.id}>{o.rotulo}</option>)}
                     </select>
+                    <MotivoNaoContratado c={c} className={campo} onChange={m => salvar(c, { motivoNaoContratado: m })} />
                   </td>
                   <td className="py-1.5 px-2" data-rotulo="Observação">
                     <input aria-label={`Observação sobre ${c.nome}`} className={campo} defaultValue={c.observacao || ''} maxLength={300}

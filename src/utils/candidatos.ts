@@ -62,21 +62,55 @@ export const MOTIVOS_DESISTENCIA = [
   'Sem disponibilidade para se deslocar entre as sedes',
 ];
 
+/**
+ * Por que a pessoa ficou "Não contratado" (pedido do RH, aprovado em
+ * 03/12/2026). Lista fixa; opcional, como o da desistência — quem fica sem
+ * motivo aparece nas pendências (utils/pendenciasDoMes.ts).
+ */
+export const MOTIVOS_NAO_CONTRATACAO = [
+  'Reprovado na entrevista com o gestor',
+  'Não passou nos testes',
+  // Texto neutro (revisão de segurança, 03/12/2026): vai ao lado do nome no
+  // Excel, que circula por e-mail; "restrição no histórico" sugeria antecedentes.
+  'Não aprovado na análise de referências',
+  'Perfil não adequado à vaga',
+  'Documentação pendente ou irregular',
+  'Pretensão salarial incompatível',
+  'Vaga preenchida por outro candidato',
+  'Vaga cancelada ou suspensa',
+  'Não retornou o contato',
+];
+
 /** O mínimo que o cálculo precisa de cada candidato. */
 export interface CandidatoDoDia {
   resultado: ResultadoCandidato;
   contratado?: Contratacao;
   /** Rótulo do motivo, quando desistiu. */
   motivo?: string;
+  /** Rótulo do motivo, quando "Não contratado". Campo à parte do `motivo` (que é da desistência). */
+  motivoNaoContratado?: string;
 }
 
+/**
+ * "Não contratado" que conta como tal (Guilherme, 03/12/2026): quem DESISTIU
+ * fica só na desistência — o motivo dela basta; não pede motivo de não
+ * contratação nem entra nessa contagem.
+ */
+export const naoContratadoDeFato = (c: Pick<CandidatoDoDia, 'contratado' | 'resultado'>) =>
+  c.contratado === 'nao' && c.resultado !== 'desistiu';
+
 export type NumerosDoDia = Pick<Selecao, 'convocados' | 'compareceram' | 'ausentes' | 'desistiram' | 'contratados' | 'status'>
-  & { motivos: Record<string, number> };
+  & { motivos: Record<string, number>; naoContratados: number; motivosNaoContratacao: Record<string, number> };
 
 export function numerosDoDia(candidatos: CandidatoDoDia[]): NumerosDoDia {
   const conta = (f: (c: CandidatoDoDia) => boolean) => candidatos.filter(f).length;
   const motivos: Record<string, number> = {};
+  const motivosNaoContratacao: Record<string, number> = {};
   for (const c of candidatos) {
+    if (naoContratadoDeFato(c) && c.motivoNaoContratado?.trim()) {
+      const k = normalizeKey(c.motivoNaoContratado);
+      motivosNaoContratacao[k] = (motivosNaoContratacao[k] || 0) + 1;
+    }
     if (c.resultado !== 'desistiu' || !c.motivo?.trim()) continue;
     // A mesma chave que o import da QUANTI grava — senão o motivo dito no
     // sistema e o importado da planilha virariam duas barras no painel.
@@ -92,6 +126,8 @@ export function numerosDoDia(candidatos: CandidatoDoDia[]): NumerosDoDia {
     desistiram: conta(c => c.resultado === 'desistiu'),
     contratados: conta(c => c.contratado === 'sim'),
     motivos,
+    naoContratados: conta(naoContratadoDeFato),
+    motivosNaoContratacao,
     // Um pendente contaria como 0 presente e derrubaria a taxa por algo que só
     // não foi lançado ainda: o dia só entra no funil quando todos têm resultado.
     status: pendentes > 0 ? 'agendado' : 'realizado',

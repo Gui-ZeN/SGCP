@@ -459,7 +459,8 @@ export function relatoPorPessoa(
   const quem = (e: string) => (e || '').trim().toLowerCase();
   // `sistema` é o autor de import e manutenção feitos fora da tela (e o que
   // o app grava sem usuário logado): não é gente, não recebe relato.
-  logs = logs.filter(e => !CADASTROS.has(e.modulo) && quem(e.usuario) !== 'sistema');
+  // EXPORTOU (download de planilha) é auditoria, não trabalho do dia: fora do relato.
+  logs = logs.filter(e => !CADASTROS.has(e.modulo) && quem(e.usuario) !== 'sistema' && e.acao !== 'EXPORTOU');
   const doAno = logs.filter(e => quem(e.usuario) && ano(diaEmFortaleza(e.timestamp)) === ano(dia));
   const nomeDe = new Map(listaDeTarefas(tarefas).map(t => [t.id, t.nome]));
 

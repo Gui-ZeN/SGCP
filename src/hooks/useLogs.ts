@@ -15,8 +15,9 @@ export interface SystemLog {
   id: string;
   timestamp: string; // ISO String
   usuario: string; // Email of the user who performed the log
-  acao: 'CRIOU' | 'ALTEROU' | 'EXCLUIU' | 'SINALIZOU'; 
-  modulo: 'Vagas' | 'Sedes' | 'Regiões' | 'Cargos' | 'Setores' | 'Usuários' | 'Treinamentos' | 'Experiências' | 'Entrevistas' | 'Turnover' | 'Integrações' | 'Consultas' | 'Organograma' | 'Resumo do Dia' | 'Seleções' | 'Candidatos';
+  /** EXPORTOU (03/12/2026): download de planilha com nomes — fica na auditoria, fora do relato do dia. */
+  acao: 'CRIOU' | 'ALTEROU' | 'EXCLUIU' | 'SINALIZOU' | 'EXPORTOU';
+  modulo: 'Vagas' | 'Sedes' | 'Regiões' | 'Cargos' | 'Setores' | 'Usuários' | 'Treinamentos' | 'Experiências' | 'Entrevistas' | 'Turnover' | 'Integrações' | 'Consultas' | 'Organograma' | 'Resumo do Dia' | 'Seleções' | 'Candidatos' | 'Indicadores';
   detalhes: string;
   regiao?: string; // região de quem realizou a ação (histórico; o recorte agora é o `escopo`)
   /** Unidade do log — a regra do banco só entrega ao Coordenador a dele. */
@@ -169,7 +170,7 @@ export function useLogs(
    *   (o Admin mexe nas duas). Sem ela, vale a unidade de quem age.
    */
   const logAction = async (
-    acao: 'CRIOU' | 'ALTEROU' | 'EXCLUIU' | 'SINALIZOU',
+    acao: SystemLog['acao'],
     modulo: SystemLog['modulo'],
     detalhes: string,
     opcoes: { ref?: Record<string, string | number | undefined | null>; escopo?: Escopo } = {}

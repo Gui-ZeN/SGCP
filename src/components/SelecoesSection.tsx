@@ -90,7 +90,7 @@ interface SelecoesSectionProps {
    * a regra do banco nem deixa ler — tem nome e resultado de teste).
    */
   candidatos?: Candidato[];
-  salvarCandidato?: (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'observacao'>, id?: string) => Promise<void>;
+  salvarCandidato?: (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>, id?: string) => Promise<void>;
   registrarCandidatos?: (selecao: Selecao, nomes: string[]) => Promise<void>;
   removerCandidato?: (selecao: Selecao, id: string) => Promise<void>;
   /** Traz os candidatos de seleções de antes da janela ao vivo (dia antigo aberto). */

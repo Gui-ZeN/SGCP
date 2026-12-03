@@ -36,7 +36,7 @@ const CARGOS_DO_GRUPO: [Grupo, string[]][] = [
 
 // Os motivos são gravados pela chave normalizada ("nao compareceu para os testes"): volta a grafia da lista.
 const GRAFIA_DO_MOTIVO = new Map(MOTIVOS_DESISTENCIA.map(m => [normalizeKey(m), m]));
-const grafiaDoMotivo = (k: string) => GRAFIA_DO_MOTIVO.get(k) || k.charAt(0).toUpperCase() + k.slice(1);
+export const grafiaDoMotivo = (k: string) => GRAFIA_DO_MOTIVO.get(k) || k.charAt(0).toUpperCase() + k.slice(1);
 
 const norm = (s?: string) => (s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 

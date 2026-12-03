@@ -25,7 +25,7 @@ import { FiltroMultiplo } from './ui/FiltroMultiplo';
 import { Atalho, LinkVaga } from './ui/Atalhos';
 import { BancoCandidatos } from './banco/BancoCandidatos';
 
-type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'observacao'>;
+type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>;
 
 interface Props {
   selecoes: Selecao[];

@@ -9,9 +9,9 @@
  * entram só no PDF — não sobem para lugar nenhum.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Printer, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Printer, AlertTriangle, ArrowRight, Download } from 'lucide-react';
 import { Modal } from '../ui/Modal';
-import type { Vaga, Selecao, Experiencia, Integracao, Treinamento } from '../../types';
+import type { Vaga, Selecao, Experiencia, Integracao, Treinamento, Candidato } from '../../types';
 import type { Sede } from '../../hooks/useMetadata';
 import { escopoDaSede, type Escopo } from '../../utils/unidade';
 import { MESES_LONGOS } from '../../utils/filtroIndicadores';
@@ -22,6 +22,7 @@ import { listarAnexos, baixarAnexo } from '../../hooks/useAnexos';
 import { linhasDosFeriados } from '../../utils/feriados';
 import { pendenciasDoMes, abaDaUnidade } from '../../utils/pendenciasDoMes';
 import { CHAVE_RELATORIOS_GERADOS, relatoriosGerados } from '../../utils/inicio';
+import { excelDoMes, selecoesDoExcel, pessoasNoExcel } from '../../utils/excelDoMes';
 
 const comoDataUrl = (b: Blob) => new Promise<string>(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result || '')); r.onerror = () => ok(''); r.readAsDataURL(b); });
 
@@ -29,6 +30,13 @@ interface Props {
   vagas: Vaga[]; selecoes: Selecao[]; experiencias: Experiencia[]; integracoes: Integracao[]; treinamentos: Treinamento[];
   sedes: Sede[];
   mostrarIntegracao: boolean;
+  /**
+   * Lê os candidatos destas seleções, uma vez (hooks/useCandidatos › busca.porSelecoes).
+   * Ausente = quem está logado não lê candidatos (Visualizador): o botão do Excel não aparece.
+   */
+  lerCandidatos?: (selecaoIds: string[]) => Promise<Candidato[]>;
+  /** Registra o download do Excel na auditoria (sem nomes). */
+  aoBaixarExcel?: (info: { ano: number; mes: number; unidade: Escopo; pessoas: number }) => Promise<void>;
   aoFechar: () => void;
 }
 
@@ -74,7 +82,7 @@ function lerFotos(arquivos: FileList | null, max: number): Promise<string[]> {
   }))).then(l => l.filter(Boolean));
 }
 
-export function RelatorioMensalModal({ vagas, selecoes, experiencias, integracoes, treinamentos, sedes, mostrarIntegracao, aoFechar }: Props) {
+export function RelatorioMensalModal({ vagas, selecoes, experiencias, integracoes, treinamentos, sedes, mostrarIntegracao, lerCandidatos, aoBaixarExcel, aoFechar }: Props) {
   const hoje = new Date();
   // Abre no mês que acabou de fechar (é o que se apresenta) ou no que estava escolhido nesta sessão.
   const [ano, setAnoBruto] = useState(sessao.ano || (hoje.getMonth() === 0 ? hoje.getFullYear() - 1 : hoje.getFullYear()));
@@ -165,6 +173,37 @@ export function RelatorioMensalModal({ vagas, selecoes, experiencias, integracoe
     } catch { /* sem armazenamento: o lembrete do Início só some sozinho depois do 5º dia útil */ }
   };
 
+  // Excel do mês (03/12/2026): os candidatos do mês são lidos só no clique —
+  // a lista ao vivo tem os últimos 60 dias, e o mês pedido pode ser mais antigo.
+  const [gerandoExcel, setGerandoExcel] = useState(false);
+  const [avisoExcel, setAvisoExcel] = useState('');
+  const baixarExcel = async () => {
+    if (!lerCandidatos || gerandoExcel) return;
+    setGerandoExcel(true); setErro(''); setAvisoExcel('');
+    try {
+      const daUnidade = selecoes.filter(s => unidadeDe(s, s.sede) === unidade);
+      const candidatos = await lerCandidatos(selecoesDoExcel(daUnidade, ano, mes).map(s => s.id));
+      const abas = excelDoMes({
+        ano, mes, unidade: ROTULO[unidade],
+        selecoes: daUnidade,
+        candidatos, vagasConcluidas: dados.vagas.fechadas,
+      });
+      const { exportarAbas } = await import('../../utils/xlsxExporter');
+      await exportarAbas(`indicadores_selecao_${unidade}_${ano}-${String(mes).padStart(2, '0')}.xlsx`, abas);
+      setAvisoExcel(`Excel de ${MESES_LONGOS[mes - 1]} de ${ano} (${ROTULO[unidade]}) baixado.`);
+      // Auditoria do download (revisão de segurança, 03/12/2026): quem, quando,
+      // qual mês e quantas pessoas — sem nomes. O arquivo já saiu; falhar aqui só avisa.
+      if (aoBaixarExcel) {
+        try { await aoBaixarExcel({ ano, mes, unidade, pessoas: pessoasNoExcel(abas) }); }
+        catch { setErro('O Excel foi baixado, mas o registro do download no histórico falhou. Avise o administrador.'); }
+      }
+    } catch (e: any) {
+      setErro(`Não foi possível gerar o Excel: ${e?.message || e}`);
+    } finally {
+      setGerandoExcel(false);
+    }
+  };
+
   // Fotos anexadas às turmas do destaque (29/10/2026): marcar em vez de procurar no computador.
   // Quem não é RH da unidade recebe 403 da rota e simplesmente não vê esta lista.
   const [daTurma, setDaTurma] = useState<string[]>([]);
@@ -200,10 +239,17 @@ export function RelatorioMensalModal({ vagas, selecoes, experiencias, integracoe
     <Modal titulo="Relatório mensal" largura="lg" aoFechar={aoFechar}
       rodape={<>
         <button type="button" className="btn" onClick={aoFechar}>Fechar</button>
+        {lerCandidatos && (
+          <button type="button" className="btn" onClick={baixarExcel} disabled={gerandoExcel} aria-busy={gerandoExcel}
+            title="Resumo do mês e lista de não contratados e desistentes, numa planilha .xlsx">
+            <Download aria-hidden="true" />{gerandoExcel ? 'Gerando Excel…' : 'Baixar Excel'}
+          </button>
+        )}
         <button type="button" className="btn btn-primario" onClick={exportar}><Printer aria-hidden="true" />Gerar PDF</button>
       </>}>
       <div className="space-y-5">
         {erro && <p role="alert" className="erro-form">{erro}</p>}
+        <p role="status" className="text-[13px] empty:hidden" style={{ color: 'var(--tinta-2)' }}>{avisoExcel}</p>
         <div className="filtros">
           {unidades.length > 1 && (
             <select className="campo" aria-label="Unidade" value={unidade} onChange={e => setEscolhida(e.target.value as Escopo)}>

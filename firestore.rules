@@ -636,7 +636,8 @@ service cloud.firestore {
       // escondia o log do coordenador dela, ou jogava um na outra).
       allow create: if isEditor()
         && incoming().usuario == request.auth.token.email
-        && incoming().acao in ['CRIOU', 'ALTEROU', 'EXCLUIU', 'SINALIZOU']
+        // EXPORTOU (03/12/2026): download de planilha com nomes (Excel do mês).
+        && incoming().acao in ['CRIOU', 'ALTEROU', 'EXCLUIU', 'SINALIZOU', 'EXPORTOU']
         && escopoValido(incoming()) && daMinhaUnidade(incoming().escopo);
       allow update, delete: if false;
     }

@@ -104,6 +104,7 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ logs, logsDesde, onC
             <option value="CRIOU">CRIAR</option>
             <option value="ALTEROU">MODIFICAR</option>
             <option value="EXCLUIU">REMOVER</option>
+            <option value="EXPORTOU">EXPORTAR</option>
           </select>
 
           {/* Clear Filters helper */}

@@ -23,7 +23,7 @@ import { useFuncionarios } from './hooks/useFuncionarios';
 import { useOrganograma } from './hooks/useOrganograma';
 import { useAtividades } from './hooks/useAtividades';
 import { useCandidatos } from './hooks/useCandidatos';
-import { recalculoDaSelecao, comGravacoesRecentes, type GravacaoRecente } from './utils/candidatos';
+import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, type GravacaoRecente } from './utils/candidatos';
 import { atendeVaga, camposDoFormulario, origemDoSetor } from './utils/selecao';
 import type { Candidato, Selecao, Vaga, Turnover, Treinamento, Participante } from './types';
 import { salvarPresenca, apagarTurmaComPresenca, realinharPresenca } from './hooks/usePresencas';
@@ -560,7 +560,7 @@ export default function App() {
   // nunca do `candidatos` da tela: desde 19/10/2026 a seleção de antes dos 60
   // dias pode não estar carregada, e recalcular com a lista vazia apagaria
   // os números do dia (leitura por partes — hooks/useCandidatos.ts).
-  const recalcularSelecao = async (selecao: Selecao, lista: Pick<Candidato, 'resultado' | 'contratado' | 'motivo'>[], jaTinha: boolean) => {
+  const recalcularSelecao = async (selecao: Selecao, lista: Pick<Candidato, 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado'>[], jaTinha: boolean) => {
     // `pelaLista`: o objeto `selecao` da tela pode ser de antes da 1ª gravação
     // ligar a marca, e o 2º lançamento sairia aqui sem recalcular.
     const numeros = recalculoDaSelecao(selecao, lista, jaTinha, pelaLista.current.has(selecao.id));
@@ -591,9 +591,9 @@ export default function App() {
 
   // Sem a tela de carregamento global: lançar o resultado de 20 candidatos é
   // 20 trocas de campo, e a tela piscaria a cada uma. Erro ainda avisa.
-  const wrappedSalvarCandidato = (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'observacao'>, id?: string) =>
+  const wrappedSalvarCandidato = (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>, id?: string) =>
     naFila(selecao.id, () => salvarCandidatoAgora(selecao, dados, id));
-  const salvarCandidatoAgora = async (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'observacao'>, id?: string) => {
+  const salvarCandidatoAgora = async (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>, id?: string) => {
     let antes: Candidato | undefined;
     try {
       const atuais = await listaDaSelecao(selecao);
@@ -747,8 +747,12 @@ export default function App() {
    * candidatos de uma vez: presença, resultado do teste, etapa e vaga. Grava
    * todos, refaz os números de cada seleção tocada e deixa UMA linha no log.
    */
-  const atualizarCandidatos = (alteracoes: { candidato: Candidato; campos: Partial<Candidato> }[], resumo: string) =>
-    naFila(alteracoes.map(a => a.candidato.selecaoId), () => executeWithLoading('Atualizando os candidatos...', async () => {
+  const atualizarCandidatos = (pedidas: { candidato: Candidato; campos: Partial<Candidato> }[], resumo: string) => {
+    // Saiu de "Não contratado" por aqui (o Concluir da vaga marca "Contratado"):
+    // o motivo vai junto, como na tela — senão voltava já escolhido (auditoria de 03/12/2026).
+    const alteracoes = pedidas.map(a => (a.campos.contratado !== undefined && !naoContratadoDeFato({ resultado: a.candidato.resultado, ...a.campos } as Candidato)
+      ? { ...a, campos: { ...a.campos, motivoNaoContratado: '' } } : a));
+    return naFila(alteracoes.map(a => a.candidato.selecaoId), () => executeWithLoading('Atualizando os candidatos...', async () => {
       // As listas completas ANTES de gravar (a seleção antiga pode não estar na tela).
       const tocadas = [...new Set(alteracoes.map(a => a.candidato.selecaoId))]
         .map(id => selecoes.find(s => s.id === id)).filter((s): s is Selecao => !!s);
@@ -766,6 +770,7 @@ export default function App() {
       // `quantos`: o Resumo do Dia e o e-mail contam os candidatos desta linha.
       if (alteracoes.length) await logAction('ALTEROU', 'Candidatos', resumo, { ref: { quantos: alteracoes.length }, escopo: escopoDoCandidato(alteracoes[0].candidato) });
     }));
+  };
 
   const wrappedRemoverCandidato = (selecao: Selecao, id: string) =>
     naFila(selecao.id, () => executeWithLoading('Removendo candidato...', async () => {
@@ -1668,6 +1673,10 @@ export default function App() {
               userSede={scopedUserSede}
               isAdmin={isAdmin || isCoord}
               relatorioAberto={rota.params.relatorio === '1'}
+              lerCandidatos={candidatosLigados ? buscaCandidatos.porSelecoes : undefined}
+              aoBaixarExcel={({ ano, mes, unidade, pessoas }) => logAction('EXPORTOU', 'Indicadores',
+                `Baixou o Excel de seleção de ${String(mes).padStart(2, '0')}/${ano} (${unidade === 'universidade' ? 'Universidade' : 'Colégio'}), com ${pessoas} pessoa(s) na lista.`,
+                { escopo: unidade })}
             />
           )}
           

@@ -30,6 +30,12 @@ export interface BuscaCandidatos {
   /** Nomes que COMEÇAM com `q` (normalizado), até `max`. */
   porPrefixo: (q: string, max: number) => Promise<Candidato[]>;
   porContratado: (valor: 'banco' | 'sim') => Promise<Candidato[]>;
+  /**
+   * Os destas seleções, lidos uma vez — o Excel do mês (03/12/2026). Não guarda
+   * na tela. Pela seleção e não pela `dataISO`: candidato antigo sem ela
+   * sumiria do Excel sem aviso (auditoria de 03/12/2026).
+   */
+  porSelecoes: (selecaoIds: string[]) => Promise<Candidato[]>;
 }
 
 /** `escopo`: unidade de quem lê (null = Administrador). Ver useFirestoreCollection. */
@@ -227,6 +233,13 @@ export function useCandidatos(currentUser: any, enabled = true, escopo: string |
     porContratado: async valor => {
       if (!remoto) return local().filter(c => c.contratado === valor);
       return ler(where('contratado', '==', valor));
+    },
+    porSelecoes: async (selecaoIds) => {
+      const ids = new Set(selecaoIds);
+      if (!remoto) return local().filter(c => ids.has(c.selecaoId));
+      const saida: Candidato[] = [];
+      for (const lote of emLotes([...ids])) saida.push(...await ler(where('selecaoId', 'in', lote)));
+      return saida;
     },
   };
 

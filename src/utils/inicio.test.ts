@@ -114,3 +114,15 @@ describe('relatoriosGerados', () => {
     } finally { (globalThis as any).localStorage = guardado; }
   });
 });
+
+describe('Início: não contratados sem motivo (03/12/2026)', () => {
+  it('mesma janela e condição da desistência: do dia seguinte até 30 dias, só com lista de nomes', () => {
+    const s = (p: any) => ({ status: 'realizado', numerosPelaLista: true, naoContratados: 2, motivosNaoContratacao: {}, ...p });
+    const p = pendenciasDoDia({ ...base, selecoes: [
+      s({ id: 'hoje', data: '24/09/2026' }), s({ id: 'ontem', data: '23/09/2026' }), s({ id: 'velha', data: '20/08/2026' }),
+      s({ id: 'semLista', data: '23/09/2026', numerosPelaLista: false }), s({ id: 'ok', data: '23/09/2026', motivosNaoContratacao: { a: 2 } }),
+    ] });
+    expect(p.naoContratadosSemMotivo.map(x => [x.s.id, x.quantos])).toEqual([['ontem', 2]]);
+    expect(p.desistentesSemMotivo).toEqual([]);
+  });
+});

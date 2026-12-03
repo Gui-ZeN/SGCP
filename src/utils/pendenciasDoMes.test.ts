@@ -83,3 +83,22 @@ describe('pendenciasDoMes', () => {
     expect(desistentesSemMotivo({ desistiram: 4, motivos: { a: 1, b: 1 } })).toBe(2);
   });
 });
+
+import { naoContratadosSemMotivo } from './pendenciasDoMes';
+
+describe('não contratados sem motivo (03/12/2026)', () => {
+  it('conta quem está "Não contratado" sem motivo; nunca negativo; sem o campo (antes da mudança) é 0', () => {
+    expect(naoContratadosSemMotivo({ naoContratados: 3, motivosNaoContratacao: { a: 1 } })).toBe(2);
+    expect(naoContratadosSemMotivo({ naoContratados: 1, motivosNaoContratacao: { a: 3 } })).toBe(0);
+    expect(naoContratadosSemMotivo({})).toBe(0);
+  });
+  it('entra nas pendências do mês só a seleção realizada com lista de nomes', () => {
+    const l = pendenciasDoMes({ ...base, selecoes: [
+      sel({ id: 'b', naoContratados: 2, motivosNaoContratacao: { x: 1 } }),
+      sel({ id: 'c', naoContratados: 2, numerosPelaLista: false }),
+      sel({ id: 'd', naoContratados: 2, status: 'agendado' }),
+      sel({ id: 'e', naoContratados: 1, motivosNaoContratacao: { x: 1 } }),
+    ] });
+    expect(de(l, 'semMotivoNaoContratado')!.itens).toEqual([{ id: 'b', principal: 'ASG', detalhe: '10/09 · ALDEOTA · 1 sem motivo', link: '#/selecoes?selecao=b' }]);
+  });
+});

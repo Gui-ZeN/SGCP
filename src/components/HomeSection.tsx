@@ -146,6 +146,15 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
       })),
     },
     {
+      id: 'sem-motivo-nao-contratado', titulo: 'Não contratados sem motivo', tom: 'atencao',
+      detalhe: 'Lance por que a pessoa não foi contratada: sem ele, o Excel do mês sai com o motivo em branco.',
+      verTudo: linkPara(abaSelecoes),
+      itens: p.naoContratadosSemMotivo.map(({ s, quantos }) => ({
+        id: s.id, principal: s.cargo, meta: `${sigla(s.sede)} · ${quantos} sem motivo`,
+        quando: `dia ${s.data.slice(0, 5)}`, tom: 'atencao' as Tom, href: linkDaSelecao(s),
+      })),
+    },
+    {
       id: 'integracao', titulo: 'Integrações pendentes', tom: 'atencao',
       detalhe: 'Admitidos há mais de uma semana ainda como "Não realizado".',
       verTudo: linkPara('integracao', { situacao: 'Não realizado' }),

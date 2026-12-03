@@ -232,3 +232,12 @@ describe('e-mail das 18h é só do Colégio (29/09)', () => {
     expect([...fora].sort()).toEqual(['admin.uni@x.com', 'analista.uni@x.com', 'coord.uni@x.com']);
   });
 });
+
+describe('download de planilha (EXPORTOU) fora do e-mail das 18h', () => {
+  it('as duas cópias ignoram o EXPORTOU', () => {
+    const DIA = '22/09/2026';
+    const baixou = { timestamp: '2026-09-22T13:00:00.000Z', usuario: 'arlana@christus.com.br', acao: 'EXPORTOU', modulo: 'Indicadores', detalhes: 'Baixou o Excel' };
+    expect(relatoPorPessoa([baixou] as any, [], DIA)).toEqual([]);
+    expect(relatoDaTela([baixou] as any, [], DIA)).toEqual([]);
+  });
+});

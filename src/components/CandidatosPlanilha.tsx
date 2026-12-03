@@ -20,7 +20,7 @@ import type { Sede } from '../hooks/useMetadata';
 import { RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, type ResultadoCandidato, type Contratacao } from '../utils/candidatos';
 import { anoMes, siglaDaSede } from '../utils/filtroIndicadores';
 import { normalizarNome } from '../utils/catalogo';
-import { comMudanca, type Dados } from './CandidatosDoDia';
+import { comMudanca, MotivoNaoContratado, type Dados } from './CandidatosDoDia';
 import { ListaDeNomes, nomesPreenchidos } from './ui/ListaDeNomes';
 import { SeloBanco } from './banco/SeloBanco';
 import { separarTelefone } from '../utils/bancoCandidatos';
@@ -240,6 +240,7 @@ export const CandidatosPlanilha: React.FC<Props> = ({
                         onChange={e => salvar(s, c, { contratado: e.target.value as Contratacao })}>
                         {CONTRATACOES.map(o => <option key={o.id} value={o.id}>{o.id === 'sim' ? 'Sim' : o.rotulo}</option>)}
                       </select>
+                      <MotivoNaoContratado c={c} className={celula} disabled={!editavel} onChange={m => salvar(s, c, { motivoNaoContratado: m })} />
                     </td>
                   )}
                   <td className={`${td} px-1 py-0.5`} data-rotulo="Observações">

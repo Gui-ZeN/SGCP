@@ -587,6 +587,12 @@ test("logs: consulta sem filtro (o log inteiro) continua negada para analista", 
 test("logs: analista pode criar log válido", () =>
   assertSucceeds(setDoc(doc(ctx.user(ANALISTA_EMAIL), "logs", "l2"), { timestamp: "t", usuario: ANALISTA_EMAIL, acao: "CRIOU", modulo: "Vagas", detalhes: "d", escopo: "colegio" })));
 
+test("logs: analista registra o download do Excel (EXPORTOU, 03/12/2026)", () =>
+  assertSucceeds(setDoc(doc(ctx.user(ANALISTA_EMAIL), "logs", "lExp"), { timestamp: "t", usuario: ANALISTA_EMAIL, acao: "EXPORTOU", modulo: "Indicadores", detalhes: "Baixou o Excel", escopo: "colegio" })));
+
+test("logs: EXPORTOU em nome de outra pessoa é negado", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "logs", "lExp2"), { timestamp: "t", usuario: ADMIN_EMAIL, acao: "EXPORTOU", modulo: "Indicadores", detalhes: "Baixou o Excel", escopo: "colegio" })));
+
 test("logs: criar log com acao inválida é negado", () =>
   assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "logs", "l3"), { timestamp: "t", usuario: ANALISTA_EMAIL, acao: "DELETOU_TUDO", modulo: "Vagas", detalhes: "d", escopo: "colegio" })));
 
