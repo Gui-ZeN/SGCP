@@ -54,6 +54,92 @@ export function faixaQueFalta(alcance: AlcanceLogs, pedido: 'ano' | 'tudo', cort
 
 const porData = (a: SystemLog, b: SystemLog) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
 
+/** ISO (UTC) da meia-noite de Fortaleza do dia de `agora` — UTC−3 fixo, sem horário de verão. */
+export function inicioDoDiaEmFortaleza(agora: number = Date.now()): string {
+  const FUSO = 3 * 36e5;
+  const local = new Date(agora - FUSO);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + FUSO).toISOString();
+}
+
+/** Junta listas de logs sem repetir `id`, por data desc. */
+export function juntarLogs(...listas: SystemLog[][]): SystemLog[] {
+  const vistos = new Set<string>();
+  return listas.flat().filter(l => !vistos.has(l.id) && !!vistos.add(l.id)).sort(porData);
+}
+
+const UNIDADES: Escopo[] = ['colegio', 'universidade'];
+
+/**
+ * ⚠️ Escuta só do DIA (03/12/2026). O banco é Enterprise: cada (re)conexão da
+ * escuta, depois de ~30 min parada, paga de novo cada documento — a escuta de
+ * 45 dias do Coordenador do Colégio custava ~2,7 mil unidades por reconexão. O
+ * log é imutável (regras: update/delete = false), então o passado [corte,
+ * inicioHoje) é lido UMA vez; só o que começa em `inicioHoje` fica escutado.
+ * `inicioHoje` é o dia da ABERTURA: sessão que vira a meia-noite segue
+ * escutando dois dias, o que é certo (não perde o log novo) e barato.
+ *
+ * Coordenador: `escopo ==` (índice escopo+timestamp). Administrador: `escopo in
+ * [colegio, universidade]`, na escuta e no passado, para usar o mesmo índice —
+ * todo log gravado por `logAction` leva escopo, e a contagem de 03/12/2026 nos
+ * 45 dias (2.689 + 2.277 = 4.966 = tudo da janela) não achou log sem escopo. Os
+ * legados sem escopo são mais antigos e vêm por `carregarAnteriores`, sem filtro.
+ */
+export function abrirLogs(
+  fs: { db: any; collection: any; query: any; where: any; onSnapshot: any; getDocs: any },
+  { leitura, corte, inicioHoje }: { leitura: Escopo | null; corte: string; inicioHoje: string },
+  { aoHoje, aoPassado, aoErro, aoErroPassado }: {
+    aoHoje: (l: SystemLog[]) => void; aoPassado: (l: SystemLog[]) => void;
+    aoErro: (e: any) => void; aoErroPassado: (e: any) => void;
+  }
+): () => void {
+  const lista = (snap: any) => { const l: SystemLog[] = []; snap.forEach((d: any) => l.push({ ...d.data(), id: d.id } as SystemLog)); return l; };
+  const logs = fs.collection(fs.db, 'logs');
+  let vivo = true;
+  const unsubscribe = fs.onSnapshot(
+    fs.query(logs, fs.where('escopo', leitura ? '==' : 'in', leitura || UNIDADES), fs.where('timestamp', '>=', inicioHoje)),
+    (snap: any) => aoHoje(lista(snap)),
+    aoErro
+  );
+  const lerPassado = () => fs.getDocs(fs.query(logs, fs.where('escopo', leitura ? '==' : 'in', leitura || UNIDADES),
+    fs.where('timestamp', '>=', corte), fs.where('timestamp', '<', inicioHoje)));
+  // ⚠️ Sem o passado o relato do dia soma mês/ano errado e "Recalcular pausas"
+  // gravaria com 45 dias faltando (auditoria 03/12/2026): uma 2ª tentativa e,
+  // falhando, ERRO sinalizado — nunca "pronto com só o dia".
+  lerPassado()
+    .catch(() => (vivo ? lerPassado() : Promise.reject(new Error('fechado'))))
+    .then((snap: any) => { if (vivo) aoPassado(lista(snap)); })
+    .catch((e: any) => {
+      if (!vivo) return;
+      console.warn('Erro ao ler os logs anteriores a hoje:', e);
+      aoErroPassado(e);
+    });
+  return () => { vivo = false; unsubscribe(); };
+}
+
+export const MSG_ERRO_PASSADO = 'Não foi possível carregar o histórico dos últimos dias. Recarregue a página.';
+
+/**
+ * Espera a leitura do passado [corte, hoje). `carregarAnteriores` passa por ela:
+ * quem chama logo ao abrir a tela (o "ano" do Resumo) espera em vez de falhar;
+ * quem chama depois de uma falha recebe o erro — "Recalcular pausas" não grava
+ * com os 45 dias faltando.
+ */
+export function esperaDoPassado() {
+  let chegou!: () => void, falhou!: () => void;
+  const promessa = new Promise<void>((res, rej) => { chegou = res; falhou = () => rej(new Error(MSG_ERRO_PASSADO)); });
+  promessa.catch(() => {}); // sem "unhandled rejection" se ninguém esperar
+  return { promessa, chegou, falhou };
+}
+export async function aposOPassado(espera: { promessa: Promise<void> } | null): Promise<void> {
+  if (!espera) throw new Error('O histórico dos últimos dias ainda não começou a carregar. Tente de novo em instantes.');
+  await espera.promessa;
+}
+
+/** O que o relato do dia pode usar: nada enquanto carrega ou se o passado falhou. */
+export function logsParaRelato<T>(logs: T[], loading: boolean, erroPassado: string | null): T[] | undefined {
+  return loading || erroPassado ? undefined : logs;
+}
+
 /**
  * `isolamento.leitura`: unidade de quem lê (null = Administrador, lê tudo). O
  * Coordenador pede ao banco só os logs da unidade dele — a regra nega o resto.
@@ -73,9 +159,16 @@ export function useLogs(
   // ISO de 45 dias atrás, fixo na sessão: a janela não "anda" sozinha (e o que
   // fica antes dela já está em `anteriores` se alguém pediu).
   const corte = useMemo(() => new Date(Date.now() - DIAS_AO_VIVO * 864e5).toISOString(), []);
-  const logs = useMemo(() => (anteriores.length ? [...recentes, ...anteriores] : recentes), [recentes, anteriores]);
+  // Fixo na sessão, como o corte: o "hoje" da abertura (ver abrirLogs).
+  const inicioHoje = useMemo(() => inicioDoDiaEmFortaleza(), []);
+  // `recentes` = escuta desde inicioHoje (ou o fallback local); `passado` = [corte, inicioHoje), lido uma vez.
+  const [passado, setPassado] = useState<SystemLog[]>([]);
+  const [erroPassado, setErroPassado] = useState<string | null>(null);
+  const esperaRef = useRef<ReturnType<typeof esperaDoPassado> | null>(null);
+  const logs = useMemo(() => juntarLogs(recentes, passado, anteriores), [recentes, passado, anteriores]);
   const setLogs = setRecentes;
   const recentesRef = useRef(recentes); recentesRef.current = recentes;
+  const passadoRef = useRef(passado); passadoRef.current = passado;
   const anterioresRef = useRef(anteriores); anterioresRef.current = anteriores;
 
   // Synchronize system logs
@@ -83,34 +176,30 @@ export function useLogs(
     if (isFirebaseEnabled && db && currentUser && canSeeLogs) {
       if (!isolamento.pronto) return;
       setLoading(true);
-      // Coordenador: unidade + data — exige o índice composto (escopo,
-      // timestamp) de firestore.indexes.json.
-      const logsCollection = isolamento.leitura
-        ? query(collection(db, 'logs'), where('escopo', '==', isolamento.leitura), where('timestamp', '>=', corte))
-        : query(collection(db, 'logs'), where('timestamp', '>=', corte));
-      
-      const unsubscribe = onSnapshot(logsCollection, (snapshot: any) => {
-        const firestoreList: SystemLog[] = [];
-        snapshot.forEach((docSnap: any) => {
-          firestoreList.push({ ...docSnap.data(), id: docSnap.id } as SystemLog);
-        });
-        
-        // Sort by timestamp descending
-        firestoreList.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-        setLogs(firestoreList);
-        setLoading(false);
-      }, (error: any) => {
-        // Não lançar aqui: lançar (handleFirestoreError) impedia o loadLocalFallback
-        // de rodar, deixando a tela de logs presa em "carregando".
-        console.warn('Erro ao ler logs do Firestore, usando local fallback:', error);
-        loadLocalFallback();
+      // Só sai de "carregando" com as duas partes: o dia e o passado.
+      let hoje = false, antes = false;
+      const pronto = () => { if (hoje && antes) setLoading(false); };
+      const espera = esperaDoPassado();
+      esperaRef.current = espera;
+      setErroPassado(null);
+      const fechar = abrirLogs({ db, collection, query, where, onSnapshot, getDocs }, { leitura: isolamento.leitura, corte, inicioHoje }, {
+        aoHoje: (l) => { setLogs(l.sort(porData)); hoje = true; pronto(); },
+        // O ref antes do "chegou": quem espera roda antes do próximo render.
+        aoPassado: (l) => { passadoRef.current = l; setPassado(l); espera.chegou(); antes = true; pronto(); },
+        aoErroPassado: () => { setErroPassado(MSG_ERRO_PASSADO); espera.falhou(); antes = true; pronto(); },
+        aoErro: (error) => {
+          // Não lançar aqui: lançar (handleFirestoreError) impedia o loadLocalFallback
+          // de rodar, deixando a tela de logs presa em "carregando".
+          console.warn('Erro ao ler logs do Firestore, usando local fallback:', error);
+          loadLocalFallback();
+        },
       });
-
-      return () => unsubscribe();
+      // Fechou antes do passado chegar: quem esperava recebe erro, não fica preso.
+      return () => { fechar(); espera.falhou(); };
     } else {
       loadLocalFallback();
     }
-  }, [currentUser, canSeeLogs, isolamento.leitura, isolamento.pronto, corte]);
+  }, [currentUser, canSeeLogs, isolamento.leitura, isolamento.pronto, corte, inicioHoje]);
 
   /**
    * Busca, UMA vez, os logs anteriores à janela ao vivo: 'ano' (desde 1º de
@@ -119,8 +208,9 @@ export function useLogs(
    */
   const alcanceRef = useRef(alcance); alcanceRef.current = alcance;
   const carregarAnteriores = async (pedido: 'ano' | 'tudo'): Promise<SystemLog[]> => {
-    const atual = () => [...recentesRef.current, ...anterioresRef.current];
+    const atual = () => juntarLogs(recentesRef.current, passadoRef.current, anterioresRef.current);
     if (!isFirebaseEnabled || !db || !currentUser || !canSeeLogs) return atual();
+    await aposOPassado(esperaRef.current); // sem os 45 dias, recusa (lança) em vez de devolver lista furada
     const faixa = faixaQueFalta(alcanceRef.current, pedido, corte, `${new Date().getFullYear()}-01-01`);
     if (!faixa) return atual();
     // Marca já (ref): duas chamadas seguidas não buscam a mesma faixa duas vezes.
@@ -138,11 +228,12 @@ export function useLogs(
     const juntos = [...anterioresRef.current, ...novos].sort(porData);
     setAnteriores(juntos);
     setAlcance(pedido);
-    return [...recentesRef.current, ...juntos];
+    return juntarLogs(recentesRef.current, passadoRef.current, juntos);
   };
 
   const loadLocalFallback = () => {
     setUsingFirebase(false);
+    setPassado([]);
     const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (stored) {
       try {
@@ -232,6 +323,8 @@ export function useLogs(
   return {
     logs,
     loading,
+    /** Mensagem quando a leitura dos dias anteriores a hoje falhou (já com 2ª tentativa). */
+    erroPassado,
     usingFirebase,
     logAction,
     /** Até onde os logs carregados vão: os 45 dias ao vivo, o ano, ou tudo. */

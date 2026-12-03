@@ -5,6 +5,7 @@ import { Sede } from '../hooks/useMetadata';
 import { ProximasDatasCard } from './ProximasDatasCard';
 import { SetembroAmarelo } from './SetembroAmarelo';
 import { OutubroRosa } from './OutubroRosa';
+import { Natal } from './Natal';
 import { pendenciasDoDia, quandoVence, fechamentoDoMes, relatoriosGerados } from '../utils/inicio';
 import { abaDaUnidade } from '../utils/pendenciasDoMes';
 import { escopoDaSede } from '../utils/unidade';
@@ -44,6 +45,7 @@ interface HomeSectionProps {
   abaSelecoes?: 'selecoes' | 'selecoesLista';
   mostrarSetembroAmarelo?: boolean; // enfeite sazonal (Painel Admin → Enfeites)
   mostrarOutubroRosa?: boolean;
+  mostrarNatal?: boolean;
   userName?: string;
   sedes?: Sede[];
   userSede?: string;
@@ -77,6 +79,7 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
   abaSelecoes = 'selecoes',
   mostrarSetembroAmarelo = false,
   mostrarOutubroRosa = false,
+  mostrarNatal = false,
   userName,
   sedes = [],
   userSede,
@@ -245,6 +248,7 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
     <div className="space-y-5">
       {mostrarSetembroAmarelo && <SetembroAmarelo />}
       {mostrarOutubroRosa && <OutubroRosa />}
+      {mostrarNatal && <Natal />}
 
       <header className="pagina-cab">
         <div className="min-w-0">

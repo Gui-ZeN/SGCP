@@ -779,7 +779,7 @@ async function lerColecao(colecao: string, token: string): Promise<any[]> {
 }
 
 /**
- * O log do ANO até o fim do dia, filtrado NO BANCO.
+ * O log do ANO (ou só do dia) até o fim do dia, filtrado NO BANCO.
  *
  * O ano inteiro e não só o dia: o relato leva o acumulado do mês e do ano da
  * pessoa. Ainda assim é filtro no banco — nada de anos anteriores nem do que
@@ -789,11 +789,18 @@ async function lerColecao(colecao: string, token: string): Promise<any[]> {
  * O dia de Fortaleza começa às 03:00 UTC (UTC-3, sem horário de verão desde
  * 2019). `relatoPorPessoa` confere dia, mês e ano de novo por conta própria;
  * este filtro é economia, não é a regra.
+ *
+ * `desde: 'dia'` lê só o próprio dia — é a pergunta barata "alguém trabalhou
+ * hoje?", feita antes do ano (ver o handler). Filtro só por `timestamp`, como
+ * o do ano: o índice (escopo, timestamp) com `escopo in [...]` deixaria de fora
+ * log sem `escopo` (anterior à migração ou gravado sem autor com unidade), e um
+ * dia de log é pouco documento.
  */
-async function lerLogDoAno(dia: string, token: string): Promise<EntradaLog[]> {
+async function lerLog(dia: string, token: string, desde: 'dia' | 'ano'): Promise<EntradaLog[]> {
   const [d, m, a] = dia.split('/');
-  const inicio = new Date(`${a}-01-01T03:00:00.000Z`);
-  const fim = new Date(new Date(`${a}-${m}-${d}T03:00:00.000Z`).getTime() + 24 * 3600 * 1000);
+  const inicioDoDia = new Date(`${a}-${m}-${d}T03:00:00.000Z`);
+  const inicio = desde === 'ano' ? new Date(`${a}-01-01T03:00:00.000Z`) : inicioDoDia;
+  const fim = new Date(inicioDoDia.getTime() + 24 * 3600 * 1000);
   const filtro = (op: string, valor: string) => ({
     fieldFilter: { field: { fieldPath: 'timestamp' }, op, value: { stringValue: valor } },
   });
@@ -928,8 +935,13 @@ export default async function handler(req: any, res: any) {
   try {
     const token = await tokenDeAcesso();
 
+    // Documentos lidos nesta execução, gravado em `ultimoDisparo.docsLidos`
+    // para medir (03/12/2026: o banco cobrava ~8 mil leituras por dia daqui).
+    let docsLidos = 0;
+    const lidos = <T,>(docs: T[]) => { docsLidos += docs.length; return docs; };
+
     // Trava 2: destinatários SEMPRE do banco, nunca do corpo da requisição.
-    const configs = await lerColecao('config', token);
+    const configs = lidos(await lerColecao('config', token));
     const notif = configs.find(d => d.name.endsWith('/notificacoes'));
     const lista: string[] = (notif?.fields?.destinatariosSelecoes?.arrayValue?.values || [])
       .map((v: any) => String(v.stringValue || '').trim())
@@ -938,11 +950,11 @@ export default async function handler(req: any, res: any) {
 
     const quando = new Date().toISOString();
     if (!ativo) {
-      await registrarDisparo(token, { quando, enviado: false, motivo: 'desligado na configuração' });
+      await registrarDisparo(token, { quando, enviado: false, motivo: 'desligado na configuração', docsLidos });
       return res.status(200).json({ enviado: false, motivo: 'desligado na configuração' });
     }
     if (!lista.length) {
-      await registrarDisparo(token, { quando, enviado: false, motivo: 'sem destinatários configurados' });
+      await registrarDisparo(token, { quando, enviado: false, motivo: 'sem destinatários configurados', docsLidos });
       return res.status(200).json({ enviado: false, motivo: 'sem destinatários configurados' });
     }
 
@@ -951,7 +963,7 @@ export default async function handler(req: any, res: any) {
     // Nome de exibição de cada e-mail. O log só guarda o endereço; sem nome
     // cadastrado, o assunto sai com o próprio endereço, que ainda é melhor que
     // pular a pessoa.
-    const usuarios = await lerColecao('usuarios', token);
+    const usuarios = lidos(await lerColecao('usuarios', token));
     const nomes = new Map<string, string>(
       usuarios
         .map(d => [campoTexto(d, 'email').trim().toLowerCase(), campoTexto(d, 'nome').trim()] as [string, string])
@@ -959,22 +971,31 @@ export default async function handler(req: any, res: any) {
     );
     const daUniversidade = emailsDaUniversidade(
       usuarios.map(d => ({ email: campoTexto(d, 'email'), unidade: campoTexto(d, 'unidade'), sede: campoTexto(d, 'sede') })),
-      (await lerColecao('sedes', token)).map(d => ({ nome: campoTexto(d, 'nome'), sigla: campoTexto(d, 'sigla'), regiao: campoTexto(d, 'regiao') })),
+      lidos(await lerColecao('sedes', token)).map(d => ({ nome: campoTexto(d, 'nome'), sigla: campoTexto(d, 'sigla'), regiao: campoTexto(d, 'regiao') })),
     );
 
     // O relato é montado igual ao da tela; só a lista de quem vira e-mail é do Colégio.
-    const pessoas = relatoPorPessoa(
-      await lerLogDoAno(dia, token), await lerDiarios(token), dia, nomes, await lerTarefas(token),
-    ).filter(p => !daUniversidade.has(p.email.trim().toLowerCase()));
+    const diarios = lidos(await lerDiarios(token));
+    const tarefas = lidos(await lerTarefas(token));
+    const doColegio = (logs: EntradaLog[]) => relatoPorPessoa(logs, diarios, dia, nomes, tarefas)
+      .filter(p => !daUniversidade.has(p.email.trim().toLowerCase()));
 
+    // Primeiro só o log de HOJE: quem aparece no dia depende só do dia (log de
+    // hoje ou "Meu dia" de hoje), então o relato com o log do dia traz as
+    // mesmas pessoas que o com o ano. O ano — ~8 mil leituras por execução em
+    // 03/12/2026, inclusive sábado e domingo — só é lido quando há e-mail.
+    //
     // Dia em que ninguém registrou nada não vira e-mail: aviso que quase
     // sempre diz "nada aconteceu" ensina o destinatário a ignorar o remetente.
-    if (pessoas.length === 0) {
+    if (doColegio(lidos(await lerLog(dia, token, 'dia'))).length === 0) {
       // Registrado mesmo sem enviar: é o que separa "não houve nada" de
       // "quebrou". Sem essa linha, os dois parecem iguais de fora.
-      await registrarDisparo(token, { quando, dia, enviado: false, motivo: 'nada registrado por ninguém neste dia' });
+      await registrarDisparo(token, { quando, dia, enviado: false, motivo: 'nada registrado por ninguém neste dia', docsLidos });
       return res.status(200).json({ enviado: false, motivo: `nada registrado em ${dia}` });
     }
+
+    // Há alguém: agora o ano, para o acumulado do mês e do ano.
+    const pessoas = doColegio(lidos(await lerLog(dia, token, 'ano')));
 
     const transporte = nodemailer.createTransport({
       service: 'gmail',
@@ -1011,6 +1032,7 @@ export default async function handler(req: any, res: any) {
       await registrarDisparo(token, {
         quando, dia, enviado: false,
         motivo: `falha no envio: ${falhas[0].slice(0, 140)}`,
+        docsLidos,
       });
       throw new Error(falhas[0]);
     }
@@ -1021,6 +1043,7 @@ export default async function handler(req: any, res: any) {
       emails: enviados,
       pessoas: pessoas.length,
       destinatarios: lista.length,
+      docsLidos,
     });
     return res.status(200).json({ enviado: true, dia, emails: enviados, pessoas: pessoas.length, destinatarios: lista.length, falhas });
   } catch (e: any) {

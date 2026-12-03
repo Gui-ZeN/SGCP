@@ -28,7 +28,7 @@ interface Props {
   usuario: { nome: string; foto?: string | null; papel: string; sede: string } | null;
   sair: () => void;
   conectado: boolean;
-  campanha?: { nome: string } | null;
+  campanha?: { id?: string; nome: string } | null;
 }
 
 /** Preferência de cada pessoa: menu recolhido (só ícones) ou aberto, no computador. */
@@ -70,7 +70,10 @@ export function MenuLateral({ itens, ativo, irPara, aberto, fechar, usuario, sai
           <div>
             <strong>SGPC</strong>
             {campanha
-              ? <small className="casca-campanha"><svg width="11" height="14" viewBox="0 0 18 22" aria-hidden="true"><path d="M9 9C6 5 4 2 6.5 1S12 2 9 9Zm0 0c-3 4-6 9-5 12m5-12c3 4 6 9 5 12" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>{campanha.nome}</small>
+              ? <small className="casca-campanha">{campanha.id === 'natal'
+                  // Natal: estrela, não o laço de conscientização (Setembro/Outubro).
+                  ? <svg width="12" height="12" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l2.5 5.3 5.8.7-4.3 4 1.1 5.7L10 14.4l-5.1 2.8 1.1-5.7-4.3-4 5.8-.7z" fill="currentColor" /></svg>
+                  : <svg width="11" height="14" viewBox="0 0 18 22" aria-hidden="true"><path d="M9 9C6 5 4 2 6.5 1S12 2 9 9Zm0 0c-3 4-6 9-5 12m5-12c3 4 6 9 5 12" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>}{campanha.nome}</small>
               : <small>Gestão de Pessoas Christus</small>}
           </div>
           <button type="button" className="casca-alternar" onClick={alternarRecolhido} aria-pressed={recolhido}

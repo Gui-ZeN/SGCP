@@ -62,6 +62,8 @@ interface SelecoesSectionProps {
    * recortado pela região do Coordenador. Ausente = o bloco não aparece.
    */
   logs?: EntradaLog[];
+  /** A leitura dos dias anteriores a hoje falhou: aviso no lugar do relato incompleto. */
+  erroLogs?: string | null;
   /** Para trocar o e-mail do log pelo nome de quem fez. */
   usuarios?: { email: string; nome?: string }[];
   /** "Meu dia" de todo mundo — as quatro contagens informadas à mão. */
@@ -123,7 +125,7 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
   const {
     criarSelecao, confirmarSelecao, sedes = [], sedePadrao = '', responsavelPadrao = '',
     atividades = [], adicionarAtividade, atualizarAtividade, removerAtividade, confirmAction,
-    logs, usuarios = [], diarios = [], salvarMeuDia, emailAtual = '', meuLog = [],
+    logs, erroLogs, usuarios = [], diarios = [], salvarMeuDia, emailAtual = '', meuLog = [],
     tarefas = TAREFAS_PADRAO, criarTarefa, ajustarTarefa, apagarTarefa,
     candidatos, salvarCandidato, registrarCandidatos, removerCandidato, garantirCandidatos, foco, excluirSelecao,
     ...fontes
@@ -778,6 +780,12 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
       {/* No sistema — o relato de cada pessoa, o MESMO que vai no e-mail das
           18h (mesma função). Só existe para quem pode ler o log
           (Administrador e Coordenador). */}
+      {erroLogs && (
+        <div role="alert" className="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-3.5 flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-xs font-bold text-amber-800">{erroLogs}</p>
+        </div>
+      )}
       {pessoasDoDia && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
           <h3 className={tituloCls}>A equipe no dia</h3>

@@ -1,5 +1,145 @@
-import { describe, it, expect } from 'vitest';
-import { faixaQueFalta } from './useLogs';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  faixaQueFalta, inicioDoDiaEmFortaleza, juntarLogs, abrirLogs, esperaDoPassado, aposOPassado, logsParaRelato,
+  MSG_ERRO_PASSADO, type SystemLog,
+} from './useLogs';
+
+// O relato do dia não monta com o passado faltando (auditoria 03/12/2026).
+describe('logsParaRelato', () => {
+  const ls = [{ id: '1' }];
+  it('carregando: nada (o bloco não monta o relato)', () => expect(logsParaRelato(ls, true, null)).toBeUndefined());
+  it('passado falhou: nada', () => expect(logsParaRelato(ls, false, MSG_ERRO_PASSADO)).toBeUndefined());
+  it('as duas partes prontas: os logs', () => expect(logsParaRelato(ls, false, null)).toBe(ls));
+});
+
+// carregarAnteriores passa por aposOPassado antes de qualquer coisa.
+describe('aposOPassado', () => {
+  const pendente = Symbol('pendente');
+  const estado = (p: Promise<void>) => Promise.race([p.then(() => 'ok', (e) => e.message), new Promise(r => setTimeout(() => r(pendente), 0))]);
+
+  it('antes do passado chegar: espera (não devolve lista furada)', async () => {
+    expect(await estado(aposOPassado(esperaDoPassado()))).toBe(pendente);
+  });
+  it('passado chegou: segue', async () => {
+    const e = esperaDoPassado(); e.chegou();
+    expect(await estado(aposOPassado(e))).toBe('ok');
+  });
+  it('passado falhou: recusa com erro claro', async () => {
+    const e = esperaDoPassado(); e.falhou();
+    expect(await estado(aposOPassado(e))).toBe(MSG_ERRO_PASSADO);
+  });
+  it('escuta ainda não aberta: recusa', async () => {
+    await expect(aposOPassado(null)).rejects.toThrow(/ainda não começou/);
+  });
+});
+
+// Escuta só do dia; o resto da janela, uma leitura por sessão (03/12/2026).
+describe('inicioDoDiaEmFortaleza', () => {
+  it('meia-noite de Fortaleza = 03:00 UTC do mesmo dia local', () => {
+    expect(inicioDoDiaEmFortaleza(Date.parse('2026-12-03T13:00:00Z'))).toBe('2026-12-03T03:00:00.000Z');
+  });
+  it('22h em Fortaleza (01:00 UTC do dia seguinte) ainda é o dia local', () => {
+    expect(inicioDoDiaEmFortaleza(Date.parse('2026-12-04T01:00:00Z'))).toBe('2026-12-03T03:00:00.000Z');
+  });
+  it('00:00 em ponto em Fortaleza já é o dia novo', () => {
+    expect(inicioDoDiaEmFortaleza(Date.parse('2026-12-04T03:00:00Z'))).toBe('2026-12-04T03:00:00.000Z');
+  });
+});
+
+const log = (id: string, timestamp: string): SystemLog =>
+  ({ id, timestamp, usuario: 'a@b', acao: 'CRIOU', modulo: 'Vagas', detalhes: '' });
+
+describe('juntarLogs', () => {
+  it('não duplica por id e ordena por data desc', () => {
+    const hoje = [log('c', '2026-12-03T15:00:00Z'), log('b', '2026-12-03T10:00:00Z')];
+    const passado = [log('b', '2026-12-03T10:00:00Z'), log('a', '2026-11-20T10:00:00Z')];
+    const anteriores = [log('z', '2026-01-02T10:00:00Z'), log('a', '2026-11-20T10:00:00Z')];
+    expect(juntarLogs(hoje, passado, anteriores).map(l => l.id)).toEqual(['c', 'b', 'a', 'z']);
+  });
+});
+
+describe('abrirLogs', () => {
+  const CORTE = '2026-10-19T13:00:00.000Z';
+  const HOJE = '2026-12-03T03:00:00.000Z';
+  const snap = (...ls: SystemLog[]) => ({ forEach: (f: any) => ls.forEach(({ id, ...d }) => f({ id, data: () => d })) });
+
+  function fakeFs(passado = snap()) {
+    const fs = {
+      db: {},
+      collection: (_db: any, nome: string) => nome,
+      where: (campo: string, op: string, valor: any) => [campo, op, valor],
+      query: (col: string, ...filtros: any[]) => ({ col, filtros }),
+      onSnapshot: vi.fn((_q: any, aoMudar: any) => { fs.emitir = aoMudar; return fs.unsub; }),
+      getDocs: vi.fn(async (_q: any) => passado),
+      unsub: vi.fn(),
+      emitir: (_s: any) => {},
+    };
+    return fs;
+  }
+  const cbs = () => ({ aoHoje: vi.fn(), aoPassado: vi.fn(), aoErro: vi.fn(), aoErroPassado: vi.fn() });
+  const esvaziar = () => new Promise(r => setTimeout(r, 0));
+
+  it('passado falha duas vezes: erro sinalizado, nunca "pronto com só o dia"', async () => {
+    const fs = fakeFs(); const c = cbs();
+    fs.getDocs.mockRejectedValue(new Error('unavailable'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    fs.emitir(snap(log('h1', '2026-12-03T12:00:00Z')));
+    await esvaziar();
+    expect(fs.getDocs).toHaveBeenCalledTimes(2); // uma 2ª tentativa
+    expect(c.aoErroPassado).toHaveBeenCalledTimes(1);
+    expect(c.aoPassado).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('passado falha uma vez e a 2ª tentativa entrega', async () => {
+    const fs = fakeFs(); const c = cbs();
+    fs.getDocs.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(snap(log('p1', '2026-11-01T10:00:00Z')));
+    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    await esvaziar();
+    expect(c.aoPassado).toHaveBeenCalledWith([expect.objectContaining({ id: 'p1' })]);
+    expect(c.aoErroPassado).not.toHaveBeenCalled();
+  });
+
+  it('Coordenador: escuta com escopo == e timestamp >= início de hoje; um único getDocs para [corte, hoje)', async () => {
+    const fs = fakeFs(); const c = cbs();
+    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    expect(fs.onSnapshot).toHaveBeenCalledTimes(1);
+    expect(fs.onSnapshot.mock.calls[0][0]).toEqual({ col: 'logs', filtros: [['escopo', '==', 'colegio'], ['timestamp', '>=', HOJE]] });
+    expect(fs.getDocs).toHaveBeenCalledTimes(1);
+    expect(fs.getDocs.mock.calls[0][0]).toEqual({ col: 'logs', filtros: [['escopo', '==', 'colegio'], ['timestamp', '>=', CORTE], ['timestamp', '<', HOJE]] });
+    // mais snapshots da escuta não releem o passado
+    fs.emitir(snap()); fs.emitir(snap());
+    await Promise.resolve();
+    expect(fs.getDocs).toHaveBeenCalledTimes(1);
+  });
+
+  it('Administrador: escuta e passado pelas duas unidades (índice escopo+timestamp)', () => {
+    const fs = fakeFs();
+    abrirLogs(fs, { leitura: null, corte: CORTE, inicioHoje: HOJE }, cbs());
+    expect(fs.onSnapshot.mock.calls[0][0].filtros).toEqual([['escopo', 'in', ['colegio', 'universidade']], ['timestamp', '>=', HOJE]]);
+    expect(fs.getDocs).toHaveBeenCalledTimes(1);
+    expect(fs.getDocs.mock.calls[0][0].filtros).toEqual([['escopo', 'in', ['colegio', 'universidade']], ['timestamp', '>=', CORTE], ['timestamp', '<', HOJE]]);
+  });
+
+  it('entrega cada parte com id; fechar cancela a escuta e ignora o passado que chega depois', async () => {
+    const fs = fakeFs(snap(log('p1', '2026-11-01T10:00:00Z'))); const c = cbs();
+    const fechar = abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    fs.emitir(snap(log('h1', '2026-12-03T12:00:00Z')));
+    expect(c.aoHoje).toHaveBeenCalledWith([expect.objectContaining({ id: 'h1' })]);
+    fechar();
+    expect(fs.unsub).toHaveBeenCalledTimes(1);
+    await Promise.resolve(); await Promise.resolve();
+    expect(c.aoPassado).not.toHaveBeenCalled();
+  });
+
+  it('o passado chega quando a sessão segue aberta', async () => {
+    const fs = fakeFs(snap(log('p1', '2026-11-01T10:00:00Z'))); const c = cbs();
+    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    await Promise.resolve(); await Promise.resolve();
+    expect(c.aoPassado).toHaveBeenCalledWith([expect.objectContaining({ id: 'p1' })]);
+  });
+});
 
 // Janela ao vivo de 45 dias; o resto vem a pedido (16/10/2026).
 describe('faixaQueFalta', () => {

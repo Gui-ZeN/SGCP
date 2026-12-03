@@ -15,14 +15,14 @@ const RecruitmentDashboard = lazyComRetry(() => import('./components/Recruitment
 const VacancyTable = lazyComRetry(() => import('./components/VacancyTable').then(m => ({ default: m.VacancyTable })));
 const AdminPanel = lazyComRetry(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 import { useMetadata, type UserRole } from './hooks/useMetadata';
-import { useLogs } from './hooks/useLogs';
+import { useLogs, logsParaRelato } from './hooks/useLogs';
 import { useRequisicoes } from './hooks/useRequisicoes';
 import { useIntegracoes } from './hooks/useIntegracoes';
 import { useConsultas } from './hooks/useConsultas';
 import { useFuncionarios } from './hooks/useFuncionarios';
 import { useOrganograma } from './hooks/useOrganograma';
 import { useAtividades } from './hooks/useAtividades';
-import { useCandidatos } from './hooks/useCandidatos';
+import { useCandidatos, lerCandidatosDasSelecoes } from './hooks/useCandidatos';
 import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, type GravacaoRecente } from './utils/candidatos';
 import { atendeVaga, camposDoFormulario, origemDoSetor } from './utils/selecao';
 import type { Candidato, Selecao, Vaga, Turnover, Treinamento, Participante } from './types';
@@ -36,6 +36,7 @@ import { useMeuLog } from './hooks/useMeuLog';
 import { useTarefasDiario } from './hooks/useTarefasDiario';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Bandeirinhas } from './components/Bandeirinhas';
+import { LuzesNatal } from './components/LuzesNatal';
 import { BootLoader } from './components/BootLoader';
 import { LogoSGPC } from './components/LogoSGPC';
 import { MenuLateral, type ItemMenu } from './components/MenuLateral';
@@ -45,6 +46,7 @@ import { vagaAtrasada, encerrada } from './utils/vaga';
 import { SLA_META_DIAS } from './constants/hr';
 import { ehSetembro } from './data/setembroAmarelo';
 import { ehOutubro } from './data/outubroRosa';
+import { ehNatal } from './data/natal';
 import { useAppConfig } from './hooks/useAppConfig';
 import { regiaoDaSede, sedeEhUniversidade, escoparVagasPorUnidade, escoparSedesPorUnidade, escoparListaPorUnidade, REGIAO_UNIVERSIDADE, escopoParaGravar, escopoPelaSelecao, vagaEhUniversidade, type Escopo } from './utils/unidade';
 import { requisicaoParaVaga } from './utils/requisicao';
@@ -67,10 +69,17 @@ const ENFEITES: { id: string; nome: string; Comp: ComponentType | null; padrao: 
   { id: 'sao-joao', nome: 'São João — bandeirinhas no topo', Comp: Bandeirinhas, padrao: mesAtual === 5 },
   { id: 'setembro-amarelo', nome: 'Setembro Amarelo — frase de acolhimento no Início', Comp: null, padrao: ehSetembro() },
   { id: 'outubro-rosa', nome: 'Outubro Rosa — frase no Início e o rosa como cor do sistema', Comp: null, padrao: ehOutubro() },
+  { id: 'natal', nome: 'Natal — mensagem de fim de ano no Início e o verde-pinho como cor do sistema', Comp: null, padrao: ehNatal() },
+  // Separado do 'natal' para o admin poder tirar as luzes e manter o resto.
+  { id: 'natal-luzes', nome: 'Natal — fio de luzes no topo', Comp: LuzesNatal, padrao: ehNatal() },
 ];
 
-/** Campanha que reskina o acento, na ordem de prioridade se duas estiverem ligadas. */
+/** Campanha que reskina o acento, na ordem de prioridade se duas estiverem ligadas.
+ *  Os períodos não se cruzam (set, out, 1º/12–6/1): a ordem só decide quando o
+ *  admin força uma fora de época. Natal na frente porque é a mais longa e
+ *  atravessa a virada do ano. */
 const CAMPANHAS: { id: string; nome: string; favicon: string }[] = [
+  { id: 'natal', nome: 'Boas festas', favicon: '/logo-natal.svg' },
   { id: 'outubro-rosa', nome: 'Outubro Rosa', favicon: '/logo-outubro.svg' },
   { id: 'setembro-amarelo', nome: 'Setembro Amarelo', favicon: '/logo-setembro.svg' },
 ];
@@ -262,17 +271,22 @@ export default function App() {
   // histórico de uma vaga aberta. Antes abria ao entrar em Vagas, e a escuta
   // de 45 dias custava ~2,7 mil unidades de leitura por sessão, usada ou não.
   const [historicoDeVagaAberto, setHistoricoDeVagaAberto] = useState(false);
-  const { logs, logAction, alcance: alcanceLogs, corte: corteLogs, carregarAnteriores: carregarLogsAnteriores } = useLogs(user, (isAdmin || isCoord) && (viu('selecoes', 'admin') || historicoDeVagaAberto), userRegiao, {
+  const logsLigados = (isAdmin || isCoord) && (viu('selecoes', 'admin') || historicoDeVagaAberto);
+  const { logs, loading: carregandoLogs, erroPassado: erroLogs, logAction, alcance: alcanceLogs, corte: corteLogs, carregarAnteriores: carregarLogsAnteriores } = useLogs(user, logsLigados, userRegiao, {
     leitura: escopoLeitor,
     autor: escopoParaGravar(escopoLeitor, sedes || [], selectedSede),
     pronto: escopoPronto,
   });
   // O relato do Resumo do Dia soma o ACUMULADO DO ANO: ao abrir a tela, os
   // logs do ano que ficam antes da janela de 45 dias vêm numa leitura só.
+  // ⚠️ Espera a leitura LIGAR (auditoria de 03/12/2026): na 1ª visita ao
+  // Resumo, `abasVistas` só ganha 'selecoes' num efeito depois deste render —
+  // a chamada saía com a leitura desligada, não lia nada, e o efeito não
+  // rodava de novo: o acumulado do ano ficava sem os logs de antes dos 45 dias.
   useEffect(() => {
-    if (activeTab === 'selecoes' && (isAdmin || isCoord)) carregarLogsAnteriores('ano').catch(e => console.warn('Logs do ano:', e));
+    if (activeTab === 'selecoes' && (isAdmin || isCoord) && logsLigados && escopoPronto) carregarLogsAnteriores('ano').catch(e => console.warn('Logs do ano:', e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, isAdmin, isCoord]);
+  }, [activeTab, isAdmin, isCoord, logsLigados, escopoPronto, user?.email]);
   // "Carregar registros anteriores" (Auditoria, histórico de vaga antiga).
   // Até onde os logs carregados vão (o botão "carregar anteriores" some no fim).
   const inicioDoAno = `${new Date().getFullYear()}-01-01`;
@@ -398,8 +412,10 @@ export default function App() {
   const { atividades, adicionarAtividade, atualizarAtividade, removerAtividade } = useAtividades(user, isolamento);
   // Candidatos: só para quem a regra deixa ler (RH sem Visualizador).
   // Ao vivo só os últimos 60 dias (19/10/2026); o resto, sob demanda — ver hooks/useCandidatos.ts.
-  // 'dashboard': o Kanban do painel também conduz candidatos.
-  const candidatosLigados = canManageModules && escopoPronto && viu('vagas', 'dashboard', 'selecoes', 'selecoesLista');
+  // ⚠️ Sem 'dashboard' (03/12/2026): os Indicadores não usam a lista ao vivo
+  // e abri-la custava ~1–1,5 mil unidades de leitura por sessão. O Excel do
+  // mês lê os candidatos à parte (lerCandidatosDasSelecoes).
+  const candidatosLigados = canManageModules && escopoPronto && viu('vagas', 'selecoes', 'selecoesLista');
   const {
     candidatos, gravarCandidato, removerCandidato, garantirSelecoes, garantirAno, daSelecao, candidatoAtual,
     busca: buscaCandidatos, corte: corteCandidatos,
@@ -416,7 +432,7 @@ export default function App() {
     return abertas.length ? scopedSelecoes.filter(s => abertas.some(v => atendeVaga(s, v))) : [];
   }, [scopedVagas, scopedSelecoes]);
   useEffect(() => {
-    if (candidatosLigados && (activeTab === 'vagas' || activeTab === 'dashboard') && selecoesDasVagasAbertas.length) garantirCandidatos(selecoesDasVagasAbertas);
+    if (candidatosLigados && activeTab === 'vagas' && selecoesDasVagasAbertas.length) garantirCandidatos(selecoesDasVagasAbertas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidatosLigados, activeTab, selecoesDasVagasAbertas]);
   // Todo candidato gravado leva o `escopo` da seleção dele (regra do banco).
@@ -1644,6 +1660,7 @@ export default function App() {
             <HomeSection
               mostrarSetembroAmarelo={campanhaSetembro && !campanhaOutubro}
               mostrarOutubroRosa={campanhaOutubro}
+              mostrarNatal={campanha?.id === 'natal'}
               vagas={scopedVagas}
               treinamentos={scopedTreinamentos}
               experiencias={scopedExperiencias}
@@ -1677,7 +1694,11 @@ export default function App() {
               userSede={scopedUserSede}
               isAdmin={isAdmin || isCoord}
               relatorioAberto={rota.params.relatorio === '1'}
-              lerCandidatos={candidatosLigados ? buscaCandidatos.porSelecoes : undefined}
+              // Quem lê candidatos (RH sem Visualizador), com ou sem a lista ao vivo aberta.
+              // No modo demo o banco é o navegador: a busca do hook serve.
+              lerCandidatos={canManageModules && escopoPronto
+                ? (isFirebaseEnabled ? (ids: string[]) => lerCandidatosDasSelecoes(escopoLeitor, ids) : buscaCandidatos.porSelecoes)
+                : undefined}
               aoBaixarExcel={({ ano, mes, unidade, pessoas }) => logAction('EXPORTOU', 'Indicadores',
                 `Baixou o Excel de seleção de ${String(mes).padStart(2, '0')}/${ano} (${unidade === 'universidade' ? 'Universidade' : 'Colégio'}), com ${pessoas} pessoa(s) na lista.`,
                 { escopo: unidade })}
@@ -1842,7 +1863,9 @@ export default function App() {
               atividades={scopedAtividades}
               // Log só para quem as regras deixam ler; para os demais o bloco
               // "No sistema" simplesmente não aparece.
-              logs={isAdmin || isCoord ? logs : undefined}
+              // Só com o dia E os 45 dias carregados: senão o acumulado sai errado.
+              logs={isAdmin || isCoord ? logsParaRelato(logs, carregandoLogs, erroLogs) : undefined}
+              erroLogs={isAdmin || isCoord ? erroLogs : null}
               usuarios={usuarios}
               diarios={diarios}
               // Visualizador não tem "Meu dia": não faz o trabalho que ele conta.

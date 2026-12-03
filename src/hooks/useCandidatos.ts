@@ -38,6 +38,21 @@ export interface BuscaCandidatos {
   porSelecoes: (selecaoIds: string[]) => Promise<Candidato[]>;
 }
 
+/**
+ * Os candidatos destas seleções, lidos UMA vez e sem depender da escuta
+ * (03/12/2026): o Excel do mês sai dos Indicadores, que não abrem a lista ao
+ * vivo. Mesmo filtro de unidade do leitor (a regra nega o resto).
+ */
+export async function lerCandidatosDasSelecoes(escopo: string | null, selecaoIds: string[]): Promise<Candidato[]> {
+  if (!isFirebaseEnabled || !db) return [];
+  const saida: Candidato[] = [];
+  for (const lote of emLotes([...new Set(selecaoIds)])) {
+    const snap = await getDocs(colecaoDoLeitor('candidatos', escopo, where('selecaoId', 'in', lote)));
+    snap.forEach((d: any) => { saida.push({ ...d.data(), id: d.id } as Candidato); });
+  }
+  return saida;
+}
+
 /** `escopo`: unidade de quem lê (null = Administrador). Ver useFirestoreCollection. */
 export function useCandidatos(currentUser: any, enabled = true, escopo: string | null = null) {
   // Fixo na sessão (como o corte dos logs): a janela não "anda" sozinha.

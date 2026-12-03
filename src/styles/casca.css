@@ -34,6 +34,16 @@ html[data-campanha="outubro-rosa"] {
   --menu-selo: #F07AB8;
   --menu-selo-texto: #4C1239;
 }
+/* Natal (1º/12 a 6/1): verde-pinho escuro; o dourado da estrela vira o selo.
+   Texto 11,4:1, rótulo de grupo 6,1:1, selo 8,4:1 sobre o fundo — os mesmos
+   degraus do marinho (11,4 / 5,7 / 8,6). */
+html[data-campanha="natal"] {
+  --menu-fundo: #12302A;
+  --menu-texto: #DDE9E2;
+  --menu-suave: #93B0A2;
+  --menu-selo: #E6C36A;
+  --menu-selo-texto: #12302A;
+}
 
 .casca-menu {
   /* O logo lê os tokens do tema: aqui ele vira traço claro sobre o marinho. */
