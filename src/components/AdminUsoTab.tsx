@@ -71,7 +71,7 @@ export const AdminUsoTab: React.FC<{ usuarios: Usuario[] }> = ({ usuarios }) => 
               <th scope="col">Pessoa</th>
               <th scope="col">Período</th>
               <th scope="col">Atividade</th>
-              <th scope="col">Leituras do banco</th>
+              <th scope="col">Consultas ao banco</th>
             </tr>
           </thead>
           <tbody>
@@ -91,7 +91,8 @@ export const AdminUsoTab: React.FC<{ usuarios: Usuario[] }> = ({ usuarios }) => 
                     {p.alarmes > 0 && <> · <b style={{ color: 'var(--atraso)' }}>{p.alarmes} {p.alarmes === 1 ? 'alarme' : 'alarmes'} de loop</b></>}
                   </span>
                 </td>
-                <td data-rotulo="Leituras">{milhar(p.docsLidos)}<span className="sub">documentos vindos do servidor (estimativa)</span></td>
+                <td data-rotulo="Consultas">{milhar(p.consultasAbertas)} {p.consultasAbertas === 1 ? 'consulta aberta' : 'consultas abertas'}
+                  <span className="sub" title="Teto estimado. O banco cobra por varredura e reaproveita o que já está no navegador; o custo real está no painel do Firebase.">até {milhar(p.docsLidos)} documentos recebidos</span></td>
               </tr>
             ))}
           </tbody>

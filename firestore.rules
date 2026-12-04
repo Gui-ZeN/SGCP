@@ -634,11 +634,23 @@ service cloud.firestore {
       // app grava currentUser.email (useLogs), o mesmo e-mail do token.
       // E o log leva a unidade: quem não é Admin só grava na própria (senão
       // escondia o log do coordenador dela, ou jogava um na outra).
-      allow create: if isEditor()
+      allow create: if (isEditor()
         && incoming().usuario == request.auth.token.email
         // EXPORTOU (03/12/2026): download de planilha com nomes (Excel do mês).
         && incoming().acao in ['CRIOU', 'ALTEROU', 'EXCLUIU', 'SINALIZOU', 'EXPORTOU']
-        && escopoValido(incoming()) && daMinhaUnidade(incoming().escopo);
+        && escopoValido(incoming()) && daMinhaUnidade(incoming().escopo))
+        // Visualizador (04/12/2026): ele lê e EXPORTA (inclusive entrevistas de
+        // desligamento), mas não é editor — o registro do download era negado e
+        // a planilha saía sem rastro. Só EXPORTOU, em nome próprio, na própria unidade.
+        || (isAppUser()
+          && incoming().usuario == request.auth.token.email
+          && incoming().acao == 'EXPORTOU'
+          && escopoValido(incoming()) && daMinhaUnidade(incoming().escopo)
+          // Só os campos que o logAction grava neste caso, e texto curto: quem
+          // antes não gravava nada em logs não enche a trilha pelo console.
+          && incoming().keys().hasOnly(['timestamp', 'usuario', 'acao', 'modulo', 'detalhes', 'regiao', 'escopo'])
+          && incoming().detalhes is string && incoming().detalhes.size() <= 300
+          && incoming().modulo is string && incoming().modulo.size() <= 40);
       allow update, delete: if false;
     }
 

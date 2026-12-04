@@ -31,7 +31,10 @@ export interface UsoDaPessoa {
   cliques: number;
   erros: number;
   alarmes: number;
+  /** Teto estimado dos documentos recebidos (não é a cobrança). */
   docsLidos: number;
+  /** Escutas abertas + leituras avulsas: o que o alarme de loop conta. */
+  consultasAbertas: number;
   consultas: LeituraSomada[];
   eventos: (EventoDeUso & { sessao: string })[];
 }
@@ -101,8 +104,13 @@ export function resumirUso(lotes: LoteDeUso[]): UsoDaPessoa[] {
       erros: eventos.filter(e => e.k === 'erro').length,
       alarmes: eventos.filter(e => e.k === 'alarme').length,
       docsLidos: lista.reduce((s, c) => s + c.d + c.gd, 0),
+      consultasAbertas: lista.reduce((s, c) => s + c.a + c.g, 0),
       consultas: lista,
       eventos,
     };
-  }).sort((a, b) => b.docsLidos - a.docsLidos);
+  // ⚠️ Pelo que se mede com certeza (04/12/2026): alarmes e consultas abertas.
+  // `docsLidos` é só TETO — o banco Enterprise cobra por varredura e por
+  // documento lido pelo índice, e o cache reaproveita; a conta real é a do
+  // Firebase. Ordenar por ele punha no topo quem só reabriu o sistema.
+  }).sort((a, b) => b.alarmes - a.alarmes || b.consultasAbertas - a.consultasAbertas || b.docsLidos - a.docsLidos);
 }

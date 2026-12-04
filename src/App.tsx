@@ -23,6 +23,7 @@ import { useFuncionarios } from './hooks/useFuncionarios';
 import { useOrganograma } from './hooks/useOrganograma';
 import { useAtividades } from './hooks/useAtividades';
 import { useCandidatos, lerCandidatosDasSelecoes } from './hooks/useCandidatos';
+import { definirRegistroDeExportacao } from './utils/xlsxExporter';
 import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, type GravacaoRecente } from './utils/candidatos';
 import { atendeVaga, camposDoFormulario, origemDoSetor } from './utils/selecao';
 import type { Candidato, Selecao, Vaga, Turnover, Treinamento, Participante } from './types';
@@ -277,6 +278,15 @@ export default function App() {
     autor: escopoParaGravar(escopoLeitor, sedes || [], selectedSede),
     pronto: escopoPronto,
   });
+  // Toda planilha baixada vai para a auditoria (EXPORTOU, sem nomes — só o
+  // arquivo e as linhas; 04/12/2026). O ref pega o logAction da hora do clique.
+  const logActionRef = useRef(logAction); logActionRef.current = logAction;
+  useEffect(() => {
+    if (!user?.email) { definirRegistroDeExportacao(null); return; }
+    definirRegistroDeExportacao(({ modulo, arquivo, linhas }) =>
+      logActionRef.current('EXPORTOU', modulo as any, `Baixou a planilha "${arquivo}", com ${linhas} linha(s).`));
+    return () => definirRegistroDeExportacao(null);
+  }, [user?.email]);
   // O relato do Resumo do Dia soma o ACUMULADO DO ANO: ao abrir a tela, os
   // logs do ano que ficam antes da janela de 45 dias vêm numa leitura só.
   // ⚠️ Espera a leitura LIGAR (auditoria de 03/12/2026): na 1ª visita ao

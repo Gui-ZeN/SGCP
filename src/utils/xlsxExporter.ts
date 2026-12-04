@@ -29,9 +29,23 @@ const HEADER_STYLE = {
 };
 
 /**
+ * Auditoria das planilhas baixadas (revisão de segurança, 04/12/2026): as
+ * exportações levam nomes (entrevistas de desligamento, consultas, vagas…) e
+ * não deixavam rastro. O App liga aqui o `logAction` (ação EXPORTOU, sem nomes:
+ * só o arquivo e quantas linhas); fora do App (testes, demo) fica desligado.
+ */
+export type RegistroDeExportacao = (info: { modulo: string; arquivo: string; linhas: number }) => Promise<void>;
+let registrar: RegistroDeExportacao | null = null;
+export const definirRegistroDeExportacao = (f: RegistroDeExportacao | null) => { registrar = f; };
+
+/**
  * Gera e baixa um .xlsx formatado. `columns` define títulos/larguras; `rows` são
  * as linhas de dados (cada uma um array de células na mesma ordem das colunas).
- * Lança em caso de erro — o chamador trata (toast/alert).
+ * Lança em caso de erro — o chamador trata (toast/alert). O registro do
+ * download, se falhar, só avisa: o arquivo já saiu.
+ * ⚠️ O NOME do arquivo vai para o log de auditoria: nunca ponha nele nome de
+ * pessoa (hoje são todos nome fixo + data). E exportação nova passa por aqui
+ * ou por `exportarAbas` — chamar o write-excel-file direto sai sem registro.
  */
 export async function exportToXlsx(
   fileName: string,
@@ -45,6 +59,13 @@ export async function exportToXlsx(
     sheet: opts?.sheet || 'Dados',
     stickyRowsCount: 1
   }).toFile(fileName);
+  if (!registrar) return;
+  try {
+    await registrar({ modulo: opts?.sheet || 'Dados', arquivo: fileName, linhas: rows.length });
+  } catch (e) {
+    console.error('Registro da exportação falhou:', e);
+    try { window.alert('A planilha foi baixada, mas o registro do download no histórico falhou. Avise o administrador.'); } catch { /* sem janela */ }
+  }
 }
 
 /** Várias abas num arquivo só (ex.: utils/excelDoMes.ts). Lança em caso de erro. */

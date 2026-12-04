@@ -593,6 +593,32 @@ test("logs: analista registra o download do Excel (EXPORTOU, 03/12/2026)", () =>
 test("logs: EXPORTOU em nome de outra pessoa é negado", () =>
   assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "logs", "lExp2"), { timestamp: "t", usuario: ADMIN_EMAIL, acao: "EXPORTOU", modulo: "Indicadores", detalhes: "Baixou o Excel", escopo: "colegio" })));
 
+// Visualizador (04/12/2026): exporta planilhas, então o download dele tem de
+// ficar na auditoria — mas SÓ isso: nenhuma outra ação, nome nem unidade.
+test("logs: visualizador registra o próprio download (EXPORTOU, na unidade dele)", () =>
+  assertSucceeds(setDoc(doc(ctx.user(VIEWER_EMAIL), "logs", "lExpV"), { timestamp: "t", usuario: VIEWER_EMAIL, acao: "EXPORTOU", modulo: "Entrevistas", detalhes: "Baixou a planilha", escopo: "colegio" })));
+
+test("logs: visualizador NÃO grava outra ação (CRIOU)", () =>
+  assertFails(setDoc(doc(ctx.user(VIEWER_EMAIL), "logs", "lExpV2"), { timestamp: "t", usuario: VIEWER_EMAIL, acao: "CRIOU", modulo: "Vagas", detalhes: "d", escopo: "colegio" })));
+
+test("logs: visualizador NÃO registra EXPORTOU em nome de outra pessoa", () =>
+  assertFails(setDoc(doc(ctx.user(VIEWER_EMAIL), "logs", "lExpV3"), { timestamp: "t", usuario: ANALISTA_EMAIL, acao: "EXPORTOU", modulo: "Entrevistas", detalhes: "Baixou a planilha", escopo: "colegio" })));
+
+test("logs: visualizador NÃO registra EXPORTOU na outra unidade", () =>
+  assertFails(setDoc(doc(ctx.user(VIEWER_EMAIL), "logs", "lExpV4"), { timestamp: "t", usuario: VIEWER_EMAIL, acao: "EXPORTOU", modulo: "Entrevistas", detalhes: "Baixou a planilha", escopo: "universidade" })));
+
+test("logs: visualizador NÃO grava EXPORTOU com texto enorme", () =>
+  assertFails(setDoc(doc(ctx.user(VIEWER_EMAIL), "logs", "lExpV6"), { timestamp: "t", usuario: VIEWER_EMAIL, acao: "EXPORTOU", modulo: "Entrevistas", detalhes: "x".repeat(301), escopo: "colegio" })));
+
+test("logs: visualizador NÃO grava EXPORTOU com campo a mais", () =>
+  assertFails(setDoc(doc(ctx.user(VIEWER_EMAIL), "logs", "lExpV7"), { timestamp: "t", usuario: VIEWER_EMAIL, acao: "EXPORTOU", modulo: "Entrevistas", detalhes: "Baixou a planilha", escopo: "colegio", ref: { quantos: 1 } })));
+
+test("logs: visualizador grava o EXPORTOU como o app grava (com regiao)", () =>
+  assertSucceeds(setDoc(doc(ctx.user(VIEWER_EMAIL), "logs", "lExpV8"), { timestamp: "2026-12-04T13:00:00.000Z", usuario: VIEWER_EMAIL, acao: "EXPORTOU", modulo: "Entrevistas", detalhes: 'Baixou a planilha "relatorio_entrevistas_desligamento_2026-12-04.xlsx", com 12 linha(s).', regiao: "", escopo: "colegio" })));
+
+test("logs: quem não tem cadastro NÃO registra EXPORTOU", () =>
+  assertFails(setDoc(doc(ctx.user("estranho@x.com"), "logs", "lExpV5"), { timestamp: "t", usuario: "estranho@x.com", acao: "EXPORTOU", modulo: "Entrevistas", detalhes: "Baixou a planilha", escopo: "colegio" })));
+
 test("logs: criar log com acao inválida é negado", () =>
   assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), "logs", "l3"), { timestamp: "t", usuario: ANALISTA_EMAIL, acao: "DELETOU_TUDO", modulo: "Vagas", detalhes: "d", escopo: "colegio" })));
 

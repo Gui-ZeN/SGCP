@@ -142,7 +142,16 @@ describe('resumo por pessoa', () => {
       lote({ leituras: [{ q: 'candidatos', a: 30, s: 30, d: 16_000, g: 0, gd: 0 }] }),
       lote({ sessao: 's2', leituras: [{ q: 'candidatos', a: 2, s: 2, d: 1000, g: 1, gd: 50 }] }),
     ]);
-    expect(r.map(p => [p.email, p.docsLidos, p.sessoes])).toEqual([['a@x', 17_050, 2], ['b@x', 10, 1]]);
+    expect(r.map(p => [p.email, p.docsLidos, p.sessoes, p.consultasAbertas])).toEqual([['a@x', 17_050, 2, 33], ['b@x', 10, 1, 1]]);
     expect(r[0].consultas[0]).toEqual({ q: 'candidatos', a: 32, s: 32, d: 17_000, g: 1, gd: 50 });
+  });
+  it('ordena por alarme e depois por consultas abertas — não pelo teto de documentos', () => {
+    const r = resumirUso([
+      lote({ email: 'muitos-docs@x', leituras: [{ q: 'vagas', a: 1, s: 1, d: 9_000, g: 0, gd: 0 }] }),
+      lote({ email: 'loop@x', leituras: [{ q: 'candidatos', a: 12, s: 12, d: 50, g: 0, gd: 0 }],
+        eventos: [{ t: 0, k: 'alarme', r: 'candidatos', v: '12 assinaturas em 1 min' }] }),
+      lote({ email: 'mexe@x', leituras: [{ q: 'selecoes', a: 5, s: 5, d: 100, g: 2, gd: 4 }] }),
+    ]);
+    expect(r.map(p => p.email)).toEqual(['loop@x', 'mexe@x', 'muitos-docs@x']);
   });
 });
