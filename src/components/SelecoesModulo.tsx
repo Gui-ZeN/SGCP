@@ -131,10 +131,16 @@ export const SelecoesModulo: React.FC<Props> = ({
   // a seleção aberta, ou os anos do filtro (lista inteira).
   const [carregandoAnos, setCarregandoAnos] = useState(false);
   const chaveAnos = anosSel.length ? [...anosSel].sort().join(',') : 'tudo';
+  // ⚠️ Abrir a aba no filtro padrão (só o ano atual) NÃO lê o ano inteiro
+  // (07/12/2026): mostra a janela dos últimos 60 dias, que já está carregada.
+  // O ano custava 2–4 mil unidades de leitura a cada abertura (o banco cobra
+  // ~1 por candidato lido pelo índice). Mexer no filtro ou pedir o ano carrega.
+  const [anoInteiro, setAnoInteiro] = useState(false);
+  const soAJanela = chaveAnos === String(anoAtual) && !anoInteiro;
   React.useEffect(() => {
     if (visao !== 'candidatos' || !candidatos) return;
     if (selFiltrada) { garantirCandidatos?.([selFiltrada]); return; }
-    if (!carregarCandidatosDosAnos) return;
+    if (!carregarCandidatosDosAnos || soAJanela) return;
     let vivo = true;
     setCarregandoAnos(true);
     carregarCandidatosDosAnos(chaveAnos === 'tudo' ? 'tudo' : chaveAnos.split(',').map(Number))
@@ -142,7 +148,7 @@ export const SelecoesModulo: React.FC<Props> = ({
       .finally(() => { if (vivo) setCarregandoAnos(false); });
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visao, selFiltrada?.id, chaveAnos, !!candidatos]);
+  }, [visao, selFiltrada?.id, chaveAnos, !!candidatos, soAJanela]);
   // Veio do Quadro de Vagas ("Ver candidatos" numa seleção da vaga).
   React.useEffect(() => { if (foco?.id) abrirCandidatos(foco.id); }, [foco?.token]);
   // "Nova seleção para esta vaga": o formulário já abre com sede, cargo, setor,
@@ -203,7 +209,8 @@ export const SelecoesModulo: React.FC<Props> = ({
           rotulo="Ano"
           opcoes={[...new Set([anoAtual, ...anos])].sort((a, b) => b - a).map(a => ({ valor: String(a), rotulo: String(a) }))}
           selecionados={anosSel}
-          onChange={setAnosSel}
+          // Escolher ano é pedir o ano: na aba Candidatos ele passa a ser lido.
+          onChange={v => { setAnosSel(v); setAnoInteiro(true); }}
         />
         <FiltroMultiplo
           rotulo="Mês"
@@ -284,6 +291,12 @@ export const SelecoesModulo: React.FC<Props> = ({
             }}
             aoFechar={() => setEditando(false)}
           />
+        )}
+        {soAJanela && !selFiltrada && carregarCandidatosDosAnos && (
+          <p className="text-[13px] flex flex-wrap items-center gap-x-2" role="status" style={{ color: 'var(--tinta-2)' }}>
+            Mostrando os candidatos dos últimos 60 dias.
+            <button type="button" className="btn btn-sm" onClick={() => setAnoInteiro(true)}>Ver todo o ano de {anoAtual}</button>
+          </p>
         )}
         {carregandoAnos && !selFiltrada && (
           <p className="text-[13px]" role="status" style={{ color: 'var(--tinta-3)' }}>
