@@ -37,6 +37,7 @@
  *   CRON_SECRET               (já existe) autoriza a varredura
  */
 import crypto from 'node:crypto';
+import { esquecerTokensFederados, tokenFederado } from './_federacao.js';
 import { editorQuePede } from './quadro-infra.js';
 import { BASE, campoTexto, tokenDeAcesso } from './selecoes-do-dia.js';
 
@@ -87,37 +88,14 @@ export function disposicao(tipo: 'inline' | 'attachment', nome: string): string 
 
 // ── credencial do Drive (federação OIDC da Vercel → conta de serviço) ─────────
 
-let cache: { token: string; ate: number } | null = null;
-
+// A troca de tokens mora em api/_federacao.ts (compartilhada desde 07/12/2026).
 export async function tokenDoDrive(req: any): Promise<string> {
-  if (cache && cache.ate > Date.now()) return cache.token;
-  const audiencia = process.env.GCP_WIF_AUDIENCE?.trim();
-  const conta = process.env.DRIVE_SA_EMAIL?.trim();
-  const oidc = req?.headers?.['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN;
-  if (!audiencia || !conta || !oidc) throw new Recusa(503, 'anexos não configurados');
-
-  const sts = await fetch('https://sts.googleapis.com/v1/token', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      grantType: 'urn:ietf:params:oauth:grant-type:token-exchange', audience: audiencia,
-      scope: 'https://www.googleapis.com/auth/cloud-platform',
-      requestedTokenType: 'urn:ietf:params:oauth:token-type:access_token',
-      subjectToken: oidc, subjectTokenType: 'urn:ietf:params:oauth:token-type:jwt',
-    }),
-  });
-  if (!sts.ok) throw new Error(`sts ${sts.status}`);
-  const federado = (await sts.json()).access_token;
-  const r = await fetch(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(conta)}:generateAccessToken`, {
-    method: 'POST', headers: { Authorization: `Bearer ${federado}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ scope: ['https://www.googleapis.com/auth/drive.file'], lifetime: '900s' }),
-  });
-  if (!r.ok) throw new Error(`iamcredentials ${r.status}`);
-  const token = (await r.json()).accessToken as string;
-  cache = { token, ate: Date.now() + 10 * 60 * 1000 };
+  const token = await tokenFederado(req, process.env.DRIVE_SA_EMAIL?.trim() || '', ['https://www.googleapis.com/auth/drive.file']);
+  if (!token) throw new Recusa(503, 'anexos não configurados');
   return token;
 }
 /** Só para os testes. */
-export const esquecerToken = () => { cache = null; };
+export const esquecerToken = esquecerTokensFederados;
 
 // ── Drive ────────────────────────────────────────────────────────────────────
 

@@ -119,6 +119,9 @@ if (!isModoDemo && finalFirebaseConfig.projectId && finalFirebaseConfig.apiKey) 
     }
     auth = getAuth(app);
     googleProvider = new GoogleAuthProvider();
+    // Sempre pergunta a conta (07/12/2026): sem isso o Google entra direto na
+    // única conta do navegador, e quem tem pessoal + institucional não escolhe.
+    googleProvider.setCustomParameters({ prompt: 'select_account' });
     isFirebaseEnabled = true;
 
     // Validate the connection safely without blocking boot

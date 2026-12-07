@@ -853,7 +853,7 @@ export function lerContaDeServico(bruto: string | undefined): { client_email: st
  * suas dependências para dentro de uma função serverless que faz uma única
  * chamada. Menos peso no cold start e menos superfície para auditar.
  */
-export async function tokenDeAcesso(): Promise<string> {
+export async function tokenDeAcesso(escopo = 'https://www.googleapis.com/auth/datastore'): Promise<string> {
   const conta = lerContaDeServico(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
 
   const agora = Math.floor(Date.now() / 1000);
@@ -862,7 +862,7 @@ export async function tokenDeAcesso(): Promise<string> {
   const cabecalho = base64url({ alg: 'RS256', typ: 'JWT' });
   const corpo = base64url({
     iss: conta.client_email,
-    scope: 'https://www.googleapis.com/auth/datastore',
+    scope: escopo,
     aud: 'https://oauth2.googleapis.com/token',
     iat: agora,
     exp: agora + 3600,

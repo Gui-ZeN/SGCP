@@ -20,7 +20,7 @@ function jwt(corpo: Record<string, unknown>) {
   const c = `${b64({ alg: 'RS256', kid: 'k1' })}.${b64(corpo)}`;
   return `${c}.${crypto.createSign('RSA-SHA256').update(c).sign(privateKey, 'base64url')}`;
 }
-const sessao = (email: string) => `Bearer ${jwt({ aud: PROJ, iss: `https://securetoken.google.com/${PROJ}`, sub: 'u', exp: Math.floor(Date.now() / 1000) + 600, email, email_verified: true })}`;
+const sessao = (email: string) => `Bearer ${jwt({ aud: PROJ, iss: `https://securetoken.google.com/${PROJ}`, sub: 'u', exp: Math.floor(Date.now() / 1000) + 600, email, email_verified: true, firebase: { sign_in_provider: 'google.com' } })}`;
 const doc = (campos: Record<string, string>) => ({ fields: Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, { stringValue: v }])) });
 const USUARIOS: Record<string, unknown> = {
   'admin@x.com': doc({ role: 'Administrador' }),

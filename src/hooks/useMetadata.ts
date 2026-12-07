@@ -20,6 +20,7 @@ import {
   setDoc,
   updateDoc
 } from '../lib/firebase';
+import { situacaoDaLeitura, type SituacaoCadastro } from '../lib/acessoLogin';
 
 const USERS_LOCAL_KEY = 'ats_users_fallback';
 const SEDES_LOCAL_KEY = 'ats_sedes_fallback';
@@ -93,6 +94,7 @@ export function useMetadata(currentUser: any) {
   const [cargos, setCargos] = useState<Cargo[]>([]);
   const [setores, setSetores] = useState<Setor[]>([]);
   const [loading, setLoading] = useState(true);
+  const [cadastro, setCadastro] = useState<SituacaoCadastro>('carregando');
   const [usingFirebase, setUsingFirebase] = useState(isFirebaseEnabled);
 
   // Simulative/Computed Role and overrides for easy Sandbox testing
@@ -221,9 +223,11 @@ export function useMetadata(currentUser: any) {
         console.warn("Permissão de leitura negada para usuários:", error);
         setLoading(false);
       };
+      setCadastro('carregando');
       getDoc(doc(db, 'usuarios', String(currentUser.email || '').toLowerCase()))
         .then((snap: any) => {
           if (!vivo) return;
+          setCadastro(situacaoDaLeitura({ existe: snap.exists() }));
           if (!snap.exists()) { setUsuarios([]); setLoading(false); return; }
           const eu = snap.data();
           const alvo = eu.role === 'Administrador'
@@ -245,7 +249,12 @@ export function useMetadata(currentUser: any) {
             setUsuarios(list);
           }, semPermissao);
         })
-        .catch(semPermissao);
+        .catch((error: any) => {
+          // Sem cadastro, a regra nega até o próprio documento (07/12/2026):
+          // é este o sinal da tela "acesso não liberado" (lib/acessoLogin).
+          if (vivo) setCadastro(situacaoDaLeitura({ erro: error?.code || '' }));
+          semPermissao(error);
+        });
 
       // 2. Sedes Realtime Sync
       const unsubSedes = onSnapshot(collection(db, 'sedes'), (snapshot: any) => {
@@ -303,6 +312,9 @@ export function useMetadata(currentUser: any) {
       // permission-denied). Loading fica TRUE: a tela de login usa authReady, e
       // manter true evita 1 frame de shell vazio quando o login resolve (piscada).
       setLoading(true);
+      // Saiu: a próxima conta começa "carregando" — sem isto, a conta B (com
+      // cadastro) via por um instante a tela de acesso não liberado da A.
+      setCadastro('carregando');
     }
   }, [currentUser]);
 
@@ -690,6 +702,7 @@ export function useMetadata(currentUser: any) {
     cargos,
     setores,
     loading,
+    cadastro,
     isAuthorized,
     usingFirebase,
     userRole,

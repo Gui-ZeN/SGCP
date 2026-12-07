@@ -15,7 +15,7 @@ function token(corpo: Record<string, unknown>, cab: Record<string, unknown> = { 
 }
 const valido = (extra: Record<string, unknown> = {}) => ({
   aud: PROJ, iss: `https://securetoken.google.com/${PROJ}`, sub: 'u1',
-  exp: Math.floor(Date.now() / 1000) + 600, email: 'Fulana@Christus.com.br', email_verified: true, ...extra,
+  exp: Math.floor(Date.now() / 1000) + 600, email: 'Fulana@Christus.com.br', email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...extra,
 });
 const chaves = (async () => Response.json({ k1: publicKey })) as unknown as typeof fetch;
 
@@ -28,6 +28,12 @@ describe('verificarIdToken (porteiro da ponte com o Chromos)', () => {
     await expect(verificarIdToken(token(valido({ aud: 'outro' })), PROJ, chaves)).rejects.toThrow();
     await expect(verificarIdToken(token(valido({ exp: 1 })), PROJ, chaves)).rejects.toThrow();
     await expect(verificarIdToken(token(valido({ email_verified: false })), PROJ, chaves)).rejects.toThrow();
+  });
+  it('só login pelo Google: outro provedor (ou sem o campo) é recusado mesmo com e-mail confirmado', async () => {
+    for (const p of ['password', 'emailLink', 'custom', 'anonymous', 'Google.com']) {
+      await expect(verificarIdToken(token(valido({ firebase: { sign_in_provider: p } })), PROJ, chaves)).rejects.toThrow('Google');
+    }
+    await expect(verificarIdToken(token(valido({ firebase: undefined })), PROJ, chaves)).rejects.toThrow('Google');
   });
   it('recusa assinatura adulterada', async () => {
     const [c, , s] = token(valido()).split('.');

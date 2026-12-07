@@ -37,10 +37,12 @@ export async function verificarIdToken(token: string, projeto: string, buscar: t
     throw new Error('assinatura inválida');
   }
 
-  const c = ler(corpoB64) as { aud?: string; iss?: string; exp?: number; sub?: string; email?: string; email_verified?: boolean };
+  const c = ler(corpoB64) as { aud?: string; iss?: string; exp?: number; sub?: string; email?: string; email_verified?: boolean; firebase?: { sign_in_provider?: string } };
   if (c.aud !== projeto || c.iss !== `https://securetoken.google.com/${projeto}`) throw new Error('token de outro projeto');
   if (!c.exp || c.exp * 1000 <= Date.now() || !c.sub) throw new Error('token vencido');
   if (!c.email || c.email_verified !== true) throw new Error('e-mail não confirmado');
+  // Só login pelo Google, como `isVerifiedUser` das Rules (07/12/2026).
+  if (c.firebase?.sign_in_provider !== 'google.com') throw new Error('login não foi pelo Google');
   return c.email.trim().toLowerCase();
 }
 

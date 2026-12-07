@@ -26,6 +26,7 @@ import { useOrganograma } from './hooks/useOrganograma';
 import { useAtividades } from './hooks/useAtividades';
 import { useCandidatos, lerCandidatosDasSelecoes } from './hooks/useCandidatos';
 import { definirRegistroDeExportacao } from './utils/xlsxExporter';
+import { excluirLogin } from './lib/excluirLogin';
 import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, limparAoTrocarResultado, type GravacaoRecente } from './utils/candidatos';
 import { atendeVaga, camposDoFormulario, origemDoSetor } from './utils/selecao';
 import type { Candidato, Selecao, Vaga, Turnover, Treinamento, Participante } from './types';
@@ -106,7 +107,6 @@ import {
   Layers,
   Inbox,
   Loader2,
-  Lock,
   GraduationCap,
   ClipboardList,
   Sheet,
@@ -123,6 +123,8 @@ import {
 } from 'lucide-react';
 import { auth, googleProvider, isFirebaseEnabled, db, donoDoCache, registrarDonoDoCache, limparDadosDoNavegador } from './lib/firebase';
 import { iniciarUso } from './lib/uso';
+import { ERROS_DE_CONTA, mensagemDeErroLogin, mostrarAcessoNaoLiberado } from './lib/acessoLogin';
+import { AcessoNaoLiberado } from './components/AcessoNaoLiberado';
 import { signInWithPopup, signOut } from 'firebase/auth';
 
 export default function App() {
@@ -162,7 +164,8 @@ export default function App() {
     regioes, 
     cargos, 
     setores,
-    loading: loadingMetadata, 
+    loading: loadingMetadata,
+    cadastro,
     isAuthorized,
     userRole, 
     isAdmin, 
@@ -1209,7 +1212,21 @@ export default function App() {
     executeWithLoading("Bloqueando e removendo acesso organizacional...", async () => {
       const u = usuarios.find(item => item.id === id || item.email === id);
       await deleteUsuario(id);
-      await logAction('EXCLUIU', 'Usuários', `Usuário "${u?.email || id}" removido do sistema.`, { escopo: unidadeDe({ escopo: u?.unidade, sede: u?.sede }) });
+      // Depois do cadastro, o LOGIN (07/12/2026): derruba a sessão de quem saiu
+      // e libera o e-mail para quem herdá-lo — antes era à mão no console do
+      // Firebase. Falhou? O cadastro já saiu (o acesso já está bloqueado pelas
+      // regras); avisa e dá para repetir excluindo de novo.
+      let sobreLogin = '';
+      if (isFirebaseEnabled) {
+        try {
+          const { apagadas } = await excluirLogin(u?.email || id);
+          sobreLogin = ` Contas de login apagadas: ${apagadas}.`;
+        } catch (e: any) {
+          sobreLogin = ' O login NÃO foi apagado (falha ao falar com o servidor) — para repetir: cadastre o e-mail de novo e exclua outra vez.';
+          notify(`Acesso removido, mas o login da pessoa não foi apagado (${e?.message || e}). Para tentar de novo: cadastre este e-mail outra vez e exclua de novo.`, 'warning');
+        }
+      }
+      await logAction('EXCLUIU', 'Usuários', `Usuário "${u?.email || id}" removido do sistema.${sobreLogin}`, { escopo: unidadeDe({ escopo: u?.unidade, sede: u?.sede }) });
     });
 
   const wrappedAddSede = (nome: string, regiao: string, sigla?: string) => 
@@ -1465,20 +1482,12 @@ export default function App() {
     notify(`Entrou como ${name} (Demonstração)`, "success");
   };
 
-  // Mensagens de login em português — o usuário final não deve ver código do Firebase.
-  const MENSAGEM_ERRO_LOGIN: Record<string, { texto: string; tipo: 'error' | 'warning' | 'info' }> = {
-    'auth/popup-closed-by-user': { texto: 'O login foi cancelado — a janela do Google foi fechada antes de concluir.', tipo: 'warning' },
-    'auth/cancelled-popup-request': { texto: 'Havia outra janela de login aberta. Clique em Entrar novamente.', tipo: 'info' },
-    'auth/popup-blocked': { texto: 'O navegador bloqueou a janela de login. Libere os pop-ups para este site e tente de novo.', tipo: 'warning' },
-    'auth/network-request-failed': { texto: 'Sem conexão com o servidor de login. Verifique a internet e tente novamente.', tipo: 'error' },
-    'auth/unauthorized-domain': { texto: 'Este endereço não está autorizado no Firebase. Avise o time de BI.', tipo: 'error' },
-  };
-
   /**
-   * Login com Google. `auth/provider-already-linked` (e afins) acontece quando o
-   * navegador ficou com uma sessão antiga/corrompida presa — o Firebase tenta
-   * VINCULAR em vez de entrar. O app nunca vincula provedor, então nesse caso
-   * limpamos a sessão local e tentamos UMA vez antes de mostrar erro.
+   * Login com Google. `auth/provider-already-linked` (e afins, ERROS_DE_CONTA)
+   * pode ser sessão antiga presa no navegador — o Firebase tenta VINCULAR em
+   * vez de entrar. O app nunca vincula provedor, então limpamos a sessão local
+   * e tentamos UMA vez antes de mostrar erro. Se persistir, o caso real costuma
+   * ser e-mail que mudou de dono (mensagem em lib/acessoLogin).
    */
   const autenticarComGoogle = async (jaLimpou = false): Promise<void> => {
     if (!isFirebaseEnabled || !auth) {
@@ -1492,22 +1501,12 @@ export default function App() {
       console.warn("Erro ao fazer login via popup:", err);
       const code = err?.code || '';
 
-      const sessaoPresa = code === 'auth/provider-already-linked' || code === 'auth/credential-already-in-use';
-      if (sessaoPresa && !jaLimpou) {
+      if (ERROS_DE_CONTA.includes(code) && !jaLimpou) {
         try { await signOut(auth); } catch (e) { /* já estava deslogado */ }
         return autenticarComGoogle(true); // segunda tentativa, sessão limpa
       }
-      if (sessaoPresa) {
-        notify(
-          'Não foi possível entrar: este navegador está com uma sessão antiga presa. Saia de todas as abas do sistema, ou entre em uma janela anônima.',
-          'error'
-        );
-        return;
-      }
-
-      const conhecido = MENSAGEM_ERRO_LOGIN[code];
-      if (conhecido) notify(conhecido.texto, conhecido.tipo);
-      else notify(`Não foi possível entrar (${code || 'erro desconhecido'}). Tente novamente ou avise o time de BI.`, 'error');
+      const { texto, tipo } = mensagemDeErroLogin(code);
+      notify(texto, tipo);
     }
   };
 
@@ -1544,6 +1543,13 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  // Conta sem cadastro: antes do carregamento, que nunca terminaria (toda
+  // leitura é negada). Só com a resposta do banco — quem tem cadastro e ainda
+  // carrega segue no BootLoader, sem piscar esta tela (07/12/2026).
+  if (authReady && mostrarAcessoNaoLiberado({ logado: !!user, firebase: isFirebaseEnabled, cadastro })) {
+    return <AcessoNaoLiberado email={user?.email} onSair={handleLogout} />;
   }
 
   if (!authReady || (user && (loading || loadingMetadata || loadingOps))) {
@@ -1586,33 +1592,10 @@ export default function App() {
     );
   }
 
+  // Mesma tela de cima, para o caso que chega aqui (modo demonstração com
+  // usuário fora da lista local).
   if (!isAuthorized) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-3xl p-8 shadow-xl text-center space-y-6 animate-in fade-in zoom-in-95 duration-200">
-          <div className="w-16 h-16 bg-red-50 text-red-500 rounded-2xl flex items-center justify-center mx-auto shadow-md">
-            <Lock className="w-8 h-8" />
-          </div>
-          <div className="space-y-4">
-            <h2 className="text-base font-black text-slate-800 uppercase tracking-tight">Acesso Pendente / Negado</h2>
-            <p className="text-xs text-slate-500 leading-relaxed font-semibold">
-              Sua conta <span className="font-extrabold text-slate-800 font-mono text-[11px] bg-slate-100 px-2 py-0.5 rounded border border-slate-200">{user?.email}</span> não está cadastrada como autorizada neste sistema.
-            </p>
-            <p className="text-xs text-slate-500 leading-relaxed font-semibold">
-              Peça a um Administrador organizacional do SGPC para cadastrar seu e-mail no painel de controle de usuários.
-            </p>
-          </div>
-          <div className="pt-2">
-            <button
-              onClick={handleLogout}
-              className="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold uppercase rounded-xl cursor-pointer shadow-md transition border border-slate-950"
-            >
-              Fazer logout e trocar de conta
-            </button>
-          </div>
-        </div>
-      </div>
-    );
+    return <AcessoNaoLiberado email={user?.email} onSair={handleLogout} />;
   }
 
   // Vagas que passaram da meta na etapa atual — o mesmo critério do cartão do Kanban.

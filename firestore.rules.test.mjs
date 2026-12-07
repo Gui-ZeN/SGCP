@@ -49,11 +49,16 @@ const ctx = {
   unauth: () => testEnv.unauthenticatedContext().firestore(),
   user: (email) =>
     testEnv
-      .authenticatedContext(email, { email, email_verified: true })
+      .authenticatedContext(email, { email, email_verified: true, firebase: { sign_in_provider: "google.com" } })
       .firestore(),
   unverified: (email) =>
     testEnv
-      .authenticatedContext(email, { email, email_verified: false })
+      .authenticatedContext(email, { email, email_verified: false, firebase: { sign_in_provider: "google.com" } })
+      .firestore(),
+  // E-mail verificado, mas entrou por outro provedor (07/12/2026: só Google).
+  provedor: (email, sign_in_provider) =>
+    testEnv
+      .authenticatedContext(email, { email, email_verified: true, firebase: { sign_in_provider } })
       .firestore(),
 };
 
@@ -201,6 +206,22 @@ test("entrevistas: leitura por usuário NÃO verificado é negada", () =>
 
 test("entrevistas: leitura por conta Google verificada porém NÃO provisionada é negada", () =>
   assertFails(getDoc(doc(ctx.user(STRANGER_EMAIL), "entrevistas", "e1"))));
+
+// Só login pelo Google (07/12/2026): e-mail verificado e cadastrado não basta
+// se a sessão veio de outro provedor.
+test("só Google: Admin cadastrado e verificado, entrando por e-mail/senha, NÃO lê nem grava", async () => {
+  for (const p of ["password", "emailLink", "phone", "anonymous", "custom", "github.com"]) {
+    const db = ctx.provedor(ADMIN_EMAIL, p);
+    await assertFails(getDoc(doc(db, "entrevistas", "e1")));
+    await assertFails(getDoc(doc(db, "usuarios", ADMIN_EMAIL)));
+    await assertFails(setDoc(doc(db, "usuarios", "novo@empresa.com"), { email: "novo@empresa.com", role: "Administrador", sede: "DT" }));
+  }
+});
+test("só Google: Analista por 'password' NÃO escreve; o mesmo por 'google.com' escreve", async () => {
+  const dados = { codigo: 309, colaborador: "W", dataEntrevista: "09/09/2026", escopo: "colegio" };
+  await assertFails(setDoc(doc(ctx.provedor(ANALISTA_EMAIL, "password"), "entrevistas", "eProv"), dados));
+  await assertSucceeds(setDoc(doc(ctx.provedor(ANALISTA_EMAIL, "google.com"), "entrevistas", "eProv"), dados));
+});
 
 test("entrevistas: analista pode escrever", () =>
   assertSucceeds(setDoc(doc(ctx.user(ANALISTA_EMAIL), "entrevistas", "e2"), { codigo: 302, colaborador: "Y", dataEntrevista: "02/02/2026", escopo: "colegio" })));

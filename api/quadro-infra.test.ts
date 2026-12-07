@@ -24,7 +24,7 @@ function token(corpo: Record<string, unknown>, cab: Record<string, unknown> = { 
 }
 const sessao = (email: string, extra: Record<string, unknown> = {}) => token({
   aud: PROJ, iss: `https://securetoken.google.com/${PROJ}`, sub: 'u1',
-  exp: Math.floor(Date.now() / 1000) + 600, email, email_verified: true, ...extra,
+  exp: Math.floor(Date.now() / 1000) + 600, email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...extra,
 });
 
 const SEGREDO = 'segredo-do-absenteismo-com-32-caracteres-ou-mais';

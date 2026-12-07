@@ -10,10 +10,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Usuário autenticado E com e-mail verificado.
+    // Usuário autenticado E com e-mail verificado, entrando PELO GOOGLE.
     // O login do app é Google Sign-In, que sempre define email_verified == true.
+    // ⚠️ 07/12/2026: o provedor também é exigido. Sem isto, ligar outro
+    // provedor no console (e-mail/senha, link mágico) daria acesso a quem
+    // verificasse um e-mail cadastrado sem passar pela conta Google dele.
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
     function isValidId(id) {
@@ -303,6 +307,12 @@ service cloud.firestore {
       allow update: if (isAdmin() || (isCoordenador()
           && incoming().get('role', '') != 'Administrador' && existing().get('role', '') != 'Administrador'
           && usuarioNaUnidadeDoCoordenador(existing()) && usuarioNaUnidadeDoCoordenador(incoming()))) && isValidUsuario();
+      // ⚠️ A rota api/excluir-login.ts (apaga a conta do Firebase Auth depois
+      // deste delete) NÃO repete as condições sobre o alvo: a rota de excluir
+      // login aceita Coordenador para alvo sem cadastro de qualquer unidade:
+      // sem cadastro a conta não lê nada; apagar só obriga a entrar de novo
+      // (revisão de segurança 07/12/2026). Aceito também: o 409 × 200 dela
+      // revela se um e-mail tem cadastro, inclusive na outra unidade.
       allow delete: if isAdmin() || (isCoordenador()
           && existing().get('role', '') != 'Administrador'
           && usuarioNaUnidadeDoCoordenador(existing()));
