@@ -15,7 +15,9 @@ const RecruitmentDashboard = lazyComRetry(() => import('./components/Recruitment
 const VacancyTable = lazyComRetry(() => import('./components/VacancyTable').then(m => ({ default: m.VacancyTable })));
 const AdminPanel = lazyComRetry(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 import { useMetadata, type UserRole } from './hooks/useMetadata';
-import { useLogs, logsParaRelato } from './hooks/useLogs';
+import { useLogs } from './hooks/useLogs';
+import { useRelatoAcumulado } from './hooks/useRelatoAcumulado';
+import { diaEmFortaleza } from './utils/resumoDia';
 import { useRequisicoes } from './hooks/useRequisicoes';
 import { useIntegracoes } from './hooks/useIntegracoes';
 import { useConsultas } from './hooks/useConsultas';
@@ -24,7 +26,7 @@ import { useOrganograma } from './hooks/useOrganograma';
 import { useAtividades } from './hooks/useAtividades';
 import { useCandidatos, lerCandidatosDasSelecoes } from './hooks/useCandidatos';
 import { definirRegistroDeExportacao } from './utils/xlsxExporter';
-import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, type GravacaoRecente } from './utils/candidatos';
+import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, limparAoTrocarResultado, type GravacaoRecente } from './utils/candidatos';
 import { atendeVaga, camposDoFormulario, origemDoSetor } from './utils/selecao';
 import type { Candidato, Selecao, Vaga, Turnover, Treinamento, Participante } from './types';
 import { salvarPresenca, apagarTurmaComPresenca, realinharPresenca } from './hooks/usePresencas';
@@ -273,11 +275,14 @@ export default function App() {
   // de 45 dias custava ~2,7 mil unidades de leitura por sessão, usada ou não.
   const [historicoDeVagaAberto, setHistoricoDeVagaAberto] = useState(false);
   const logsLigados = (isAdmin || isCoord) && (viu('selecoes', 'admin') || historicoDeVagaAberto);
-  const { logs, loading: carregandoLogs, erroPassado: erroLogs, logAction, alcance: alcanceLogs, corte: corteLogs, carregarAnteriores: carregarLogsAnteriores } = useLogs(user, logsLigados, userRegiao, {
+  // O Resumo do Dia não pede os 45 dias quando há acumulado gravado (07/12/2026,
+  // hooks/useRelatoAcumulado). Sem ele, cai no caminho antigo e liga o passado.
+  const [relatoSemBase, setRelatoSemBase] = useState(false);
+  const { logs, loading: carregandoLogs, carregandoHoje: carregandoLogsHoje, inicioHoje: inicioHojeLogs, erroPassado: erroLogs, logAction, alcance: alcanceLogs, corte: corteLogs, carregarAnteriores: carregarLogsAnteriores } = useLogs(user, logsLigados, userRegiao, {
     leitura: escopoLeitor,
     autor: escopoParaGravar(escopoLeitor, sedes || [], selectedSede),
     pronto: escopoPronto,
-  });
+  }, viu('admin') || historicoDeVagaAberto || relatoSemBase);
   // Toda planilha baixada vai para a auditoria (EXPORTOU, sem nomes — só o
   // arquivo e as linhas; 04/12/2026). O ref pega o logAction da hora do clique.
   const logActionRef = useRef(logAction); logActionRef.current = logAction;
@@ -287,16 +292,27 @@ export default function App() {
       logActionRef.current('EXPORTOU', modulo as any, `Baixou a planilha "${arquivo}", com ${linhas} linha(s).`));
     return () => definirRegistroDeExportacao(null);
   }, [user?.email]);
-  // O relato do Resumo do Dia soma o ACUMULADO DO ANO: ao abrir a tela, os
-  // logs do ano que ficam antes da janela de 45 dias vêm numa leitura só.
+  // O relato do Resumo do Dia soma o ACUMULADO DO ANO: com o acumulado gravado
+  // pelo job das 18h, só o log que ele não cobre; sem ele, o log do ano.
   // ⚠️ Espera a leitura LIGAR (auditoria de 03/12/2026): na 1ª visita ao
-  // Resumo, `abasVistas` só ganha 'selecoes' num efeito depois deste render —
-  // a chamada saía com a leitura desligada, não lia nada, e o efeito não
-  // rodava de novo: o acumulado do ano ficava sem os logs de antes dos 45 dias.
-  useEffect(() => {
-    if (activeTab === 'selecoes' && (isAdmin || isCoord) && logsLigados && escopoPronto) carregarLogsAnteriores('ano').catch(e => console.warn('Logs do ano:', e));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, isAdmin, isCoord, logsLigados, escopoPronto, user?.email]);
+  // Resumo, `abasVistas` só ganha 'selecoes' num efeito depois deste render.
+  // O dia vem da tela (seletor de dia do Resumo), por `aoMudarDia`.
+  const [diaResumo, setDiaResumo] = useState(() => diaEmFortaleza(new Date().toISOString()));
+  const relato = useRelatoAcumulado({
+    ativo: activeTab === 'selecoes' && (isAdmin || isCoord) && logsLigados && escopoPronto,
+    leitura: escopoLeitor,
+    dia: diaResumo,
+    inicioHoje: inicioHojeLogs,
+    logs,
+    carregandoHoje: carregandoLogsHoje,
+    carregandoLogs,
+    erroPassado: erroLogs,
+    semBase: relatoSemBase,
+    aoFaltarBase: () => setRelatoSemBase(true),
+    carregarAnteriores: carregarLogsAnteriores,
+  });
+  // Objeto estável: o relato é refeito quando ele muda, não a cada render do App.
+  const acumuladoDoRelato = useMemo(() => ({ dia: relato.dia, base: relato.base }), [relato.dia, relato.base]);
   // "Carregar registros anteriores" (Auditoria, histórico de vaga antiga).
   // Até onde os logs carregados vão (o botão "carregar anteriores" some no fim).
   const inicioDoAno = `${new Date().getFullYear()}-01-01`;
@@ -621,9 +637,9 @@ export default function App() {
 
   // Sem a tela de carregamento global: lançar o resultado de 20 candidatos é
   // 20 trocas de campo, e a tela piscaria a cada uma. Erro ainda avisa.
-  const wrappedSalvarCandidato = (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>, id?: string) =>
+  const wrappedSalvarCandidato = (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos'>, id?: string) =>
     naFila(selecao.id, () => salvarCandidatoAgora(selecao, dados, id));
-  const salvarCandidatoAgora = async (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>, id?: string) => {
+  const salvarCandidatoAgora = async (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos'>, id?: string) => {
     let antes: Candidato | undefined;
     try {
       const atuais = await listaDaSelecao(selecao);
@@ -780,8 +796,11 @@ export default function App() {
   const atualizarCandidatos = (pedidas: { candidato: Candidato; campos: Partial<Candidato> }[], resumo: string) => {
     // Saiu de "Não contratado" por aqui (o Concluir da vaga marca "Contratado"):
     // o motivo vai junto, como na tela — senão voltava já escolhido (auditoria de 03/12/2026).
-    const alteracoes = pedidas.map(a => (a.campos.contratado !== undefined && !naoContratadoDeFato({ resultado: a.candidato.resultado, ...a.campos } as Candidato)
-      ? { ...a, campos: { ...a.campos, motivoNaoContratado: '' } } : a));
+    // Trocou o resultado por aqui: motivo e contatos seguem a regra da tabela (07/12/2026).
+    const alteracoes = pedidas
+      .map(a => ({ ...a, campos: limparAoTrocarResultado(a.campos) }))
+      .map(a => (a.campos.contratado !== undefined && !naoContratadoDeFato({ resultado: a.candidato.resultado, ...a.campos } as Candidato)
+        ? { ...a, campos: { ...a.campos, motivoNaoContratado: '' } } : a));
     return naFila(alteracoes.map(a => a.candidato.selecaoId), () => executeWithLoading('Atualizando os candidatos...', async () => {
       // As listas completas ANTES de gravar (a seleção antiga pode não estar na tela).
       const tocadas = [...new Set(alteracoes.map(a => a.candidato.selecaoId))]
@@ -1873,9 +1892,11 @@ export default function App() {
               atividades={scopedAtividades}
               // Log só para quem as regras deixam ler; para os demais o bloco
               // "No sistema" simplesmente não aparece.
-              // Só com o dia E os 45 dias carregados: senão o acumulado sai errado.
-              logs={isAdmin || isCoord ? logsParaRelato(logs, carregandoLogs, erroLogs) : undefined}
-              erroLogs={isAdmin || isCoord ? erroLogs : null}
+              // Só com tudo que o relato do dia precisa: senão o acumulado sai errado.
+              logs={isAdmin || isCoord ? relato.logs : undefined}
+              acumulado={isAdmin || isCoord ? acumuladoDoRelato : undefined}
+              aoMudarDia={setDiaResumo}
+              erroLogs={isAdmin || isCoord ? relato.erro : null}
               usuarios={usuarios}
               diarios={diarios}
               // Visualizador não tem "Meu dia": não faz o trabalho que ele conta.

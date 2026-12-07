@@ -291,6 +291,8 @@ export interface Selecao {
   /** Candidatos marcados "Não contratado" e os motivos ({ motivo: quantidade }) — só nas seleções com `numerosPelaLista`. */
   naoContratados?: number;
   motivosNaoContratacao?: Record<string, number>;
+  /** Motivos de quem ficou "Sem interesse na vaga" (07/12/2026) — à parte de `motivos`, que é só da desistência. */
+  motivosSemInteresse?: Record<string, number>;
   /**
    * Momento do registro. AUSENTE = realizado: os 220 eventos importados da
    * planilha já tinham acontecido.
@@ -357,10 +359,12 @@ export interface Candidato {
   telefone?: string;
   resultado: import('./utils/candidatos').ResultadoCandidato;
   contratado?: import('./utils/candidatos').Contratacao;
-  /** Rótulo do motivo, quando desistiu. */
+  /** Rótulo do motivo, quando desistiu ou ficou "Sem interesse na vaga" (07/12/2026). */
   motivo?: string;
   /** Rótulo do motivo, quando "Não contratado" (03/12/2026). Ver MOTIVOS_NAO_CONTRATACAO. */
   motivoNaoContratado?: string;
+  /** Meios de contato tentados, quando "Sem retorno" (07/12/2026). Ver MEIOS_DE_CONTATO. */
+  contatos?: string[];
   observacao?: string;
   /**
    * Onde a pessoa está no funil da vaga, conduzido pelo Kanban (desde

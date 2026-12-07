@@ -71,6 +71,9 @@ function simular({ logs = [], diarios = [] }: Cenario) {
       // runQuery sem resultado devolve um item só com readTime.
       return responde(dentro.length ? dentro.map(d => ({ document: d })) : [{ readTime: AGORA }]);
     }
+    // O acumulado selado (relatoAcumulado): nenhum resumo existe; o commit é aceito.
+    if (url.endsWith(':batchGet')) return responde(JSON.parse(init.body).documents.map((n: string) => ({ missing: n })));
+    if (url.endsWith(':commit')) return responde({});
     if (init.method === 'PATCH') {
       gravacoes.push(JSON.parse(init.body).fields.ultimoDisparo.mapValue.fields);
       return responde({});

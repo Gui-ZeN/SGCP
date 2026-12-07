@@ -149,3 +149,89 @@ describe('motivo da não contratação (03/12/2026)', () => {
     expect(comMudanca(cand, { contratado: 'sim' }).motivoNaoContratado).toBe('');
   });
 });
+
+import { RESULTADOS } from './candidatos';
+import { desistentesSemMotivo } from './pendenciasDoMes';
+import { veio, presenca, saiuDoProcesso } from './funilCandidatos';
+
+describe('sem interesse, sem retorno, trabalhando (07/12/2026)', () => {
+  const base = { id: 'z', selecaoId: 's', data: '10/09/2026', nome: 'Caio' };
+
+  it('ficam logo depois de "Ausente" na lista', () => {
+    const ids = RESULTADOS.map(r => r.id);
+    expect(ids.slice(ids.indexOf('ausente'), ids.indexOf('ausente') + 4)).toEqual(['ausente', 'sem_interesse', 'sem_retorno', 'trabalhando']);
+  });
+
+  it('os três contam como NÃO compareceu: somam em ausentes, nunca em compareceram nem em desistiram', () => {
+    const n = numerosDoDia([c('sem_interesse'), c('sem_retorno'), c('trabalhando'), c('ausente'), c('aprovado'), c('desistiu')]);
+    expect(n).toMatchObject({ convocados: 6, ausentes: 4, compareceram: 2, desistiram: 1, status: 'realizado' });
+  });
+
+  it('motivo do sem interesse conta em motivosSemInteresse, nunca em motivos (desistentesSemMotivo não mente)', () => {
+    const n = numerosDoDia([
+      c('sem_interesse', { motivo: 'Local de trabalho distante' }),
+      c('sem_interesse', { motivo: 'Local de trabalho distante' }),
+      c('sem_interesse'),
+      c('desistiu', { motivo: 'Horário da vaga' }),
+      c('desistiu'),
+      c('sem_retorno', { motivo: 'Horário da vaga' }), // motivo esquecido em outro resultado: não conta em lugar nenhum
+    ]);
+    expect(n.motivos).toEqual({ 'horario da vaga': 1 });
+    expect(n.motivosSemInteresse).toEqual({ [normalizeKey('Local de trabalho distante')]: 2 });
+    expect(desistentesSemMotivo(n)).toBe(1);
+  });
+
+  it('o recálculo da seleção grava motivosSemInteresse (vazio também, para não ficar o antigo)', () => {
+    expect(recalculoDaSelecao({}, [c('aprovado')], false)?.motivosSemInteresse).toEqual({});
+  });
+
+  it('comMudanca mantém o motivo para sem interesse e o limpa ao sair dele', () => {
+    const cand = { ...base, resultado: 'sem_interesse' as const, motivo: 'Horário da vaga' };
+    expect(comMudanca(cand, { observacao: 'ligou' }).motivo).toBe('Horário da vaga');
+    expect(comMudanca({ ...base, resultado: 'desistiu' as const, motivo: 'Horário da vaga' }, { resultado: 'sem_interesse' }).motivo).toBe('Horário da vaga');
+    expect(comMudanca(cand, { resultado: 'trabalhando' }).motivo).toBe('');
+    expect(comMudanca(cand, { resultado: 'sem_retorno' }).motivo).toBe('');
+  });
+
+  it('comMudanca mantém os contatos em sem retorno e os limpa ao sair dele', () => {
+    const cand = { ...base, resultado: 'sem_retorno' as const, contatos: ['WhatsApp', 'SMS'] };
+    expect(comMudanca(cand, { observacao: 'x' }).contatos).toEqual(['WhatsApp', 'SMS']);
+    expect(comMudanca(cand, { contatos: ['E-mail'] }).contatos).toEqual(['E-mail']);
+    expect(comMudanca(cand, { resultado: 'compareceu' }).contatos).toEqual([]);
+    // Sem o campo gravado, vai [] e não undefined (undefined some da gravação).
+    expect(comMudanca({ ...base, resultado: 'aprovado' }, { observacao: 'x' }).contatos).toEqual([]);
+    // Não reescreve a observação que o RH digitou.
+    expect(comMudanca({ ...cand, observacao: 'tentou 2x' }, { contatos: ['SMS'] }).observacao).toBe('tentou 2x');
+  });
+
+  it('no funil da vaga: não vieram e saíram do processo', () => {
+    for (const r of ['sem_interesse', 'sem_retorno', 'trabalhando'] as const) {
+      expect(veio({ resultado: r })).toBe(false);
+      expect(saiuDoProcesso({ resultado: r })).toBe(true);
+    }
+    expect(presenca([{ resultado: 'sem_retorno' }, { resultado: 'aprovado' }, { resultado: 'convocado' }]))
+      .toEqual({ convocados: 3, compareceram: 1, ausentes: 1, semResultado: 1 });
+  });
+});
+
+import { limparAoTrocarResultado, resultadoAoNaoVir } from './candidatos';
+
+describe('troca de resultado pelo Kanban (auditoria de 07/12/2026)', () => {
+  it('"Não veio" mantém o não-veio específico e só troca o resto por Ausente', () => {
+    expect(resultadoAoNaoVir('sem_retorno')).toBe('sem_retorno');
+    expect(resultadoAoNaoVir('trabalhando')).toBe('trabalhando');
+    expect(resultadoAoNaoVir('sem_interesse')).toBe('sem_interesse');
+    expect(resultadoAoNaoVir('compareceu')).toBe('ausente');
+    expect(resultadoAoNaoVir('convocado')).toBe('ausente');
+  });
+  it('trocar o resultado limpa motivo e contatos como a tabela faz', () => {
+    // Sem retorno → Veio: os contatos saem.
+    expect(limparAoTrocarResultado({ resultado: 'compareceu' })).toEqual({ resultado: 'compareceu', motivo: '', contatos: [] });
+    // Desistiu mantém o motivo que já houver (igual à tabela). O caso do auditor
+    // — Sem interesse → Veio → Desistiu — limpa o motivo no "Veio", acima.
+    expect(limparAoTrocarResultado({ resultado: 'desistiu' })).toEqual({ resultado: 'desistiu', contatos: [] });
+    expect(limparAoTrocarResultado({ resultado: 'sem_retorno' })).toEqual({ resultado: 'sem_retorno', motivo: '' });
+    // Sem troca de resultado (só etapa, vaga…): não mexe.
+    expect(limparAoTrocarResultado({ etapa: 'testes' } as any)).toEqual({ etapa: 'testes' });
+  });
+});

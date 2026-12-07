@@ -654,6 +654,22 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // =====================================================================
+    //  ACUMULADO DO RELATO (07/12/2026) — api/selecoes-do-dia.ts › selarAcumulado
+    //  O que já foi contado do log, por unidade e mês: `{escopo}_{AAAA-MM}`.
+    //  Gravado SÓ pelo job das 18h (conta de serviço, que não passa por aqui).
+    //  Lê quem lê o log daquela unidade: Admin e o Coordenador dela. Só por id
+    //  (a tela pede mês a mês); id e campo têm de concordar. Mês ainda não
+    //  gerado da própria unidade lê como inexistente, sem permission-denied.
+    // =====================================================================
+    match /relatoAcumulado/{id} {
+      allow get: if isAdmin()
+        || (isCoordenador()
+            && id.matches("^" + minhaUnidade() + "_[0-9]{4}-(0[1-9]|1[0-2])$")
+            && (resource == null || resource.data.get("escopo", "") == minhaUnidade()));
+      allow list, write: if false;
+    }
+
     // Contador único dos números (#1234) de vaga e treinamento — lib/contador.ts.
     // Com o isolamento, cada unidade só enxerga a própria lista, e "maior + 1"
     // repetiria o número da outra. Só sobe; nasce pela migração.

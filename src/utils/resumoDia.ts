@@ -33,6 +33,8 @@ export interface EntradaLog {
   detalhes: string;
   /** Campos da ação. Ausente nos registros anteriores a 22/09/2026. */
   ref?: Ref;
+  /** Unidade do registro ('colegio' | 'universidade'). Ausente nos legados (antes de 14/10/2026). */
+  escopo?: string;
 }
 
 /**
@@ -98,13 +100,18 @@ export interface RelatoPessoa {
 
 // ─── datas ──────────────────────────────────────────────────────────────────
 
+// Um formatador só: criar um Intl.DateTimeFormat por chamada custava dezenas de
+// µs, e o relato do ano chama isto dezenas de milhares de vezes (reconstrução
+// do acumulado, 07/12/2026).
+const FORMATO_FORTALEZA = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', year: 'numeric',
+});
+
 /** DD/MM/AAAA de um instante, no fuso de Fortaleza (UTC-3, sem verão). */
 export function diaEmFortaleza(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', year: 'numeric',
-  }).format(d);
+  return FORMATO_FORTALEZA.format(d);
 }
 
 const mesAno = (dia: string) => dia.slice(3);  // MM/AAAA
@@ -385,21 +392,73 @@ function secoesDoDia(entradas: EntradaLog[], dia: string, diario: Diario | undef
 
 // ─── acumulado ─────────────────────────────────────────────────────────────
 
+/**
+ * Versão da regra de `contarMarcos`. O resumo gravado (`relatoAcumulado`) leva
+ * este número, e resumo de versão diferente é IGNORADO — o job das 18h refaz
+ * o mês e o script `reconstruir-acumulado` refaz o ano.
+ *
+ * ⚠️ Mudou o que conta como marco (filtro, módulo, ordem das 6 posições)? Suba
+ * este número nas DUAS cópias e rode `npx tsx scripts/reconstruir-acumulado.mjs
+ * --gravar` depois do deploy. Sem isso, o acumulado da tela soma números
+ * contados pela regra velha com números contados pela nova. O teste "suba
+ * VERSAO_REGRA" falha quando a saída de `contarMarcos` muda.
+ */
+export const VERSAO_REGRA = 1;
+
+/**
+ * Os 6 marcos, nesta ordem: seleções conduzidas, vagas abertas, experiências
+ * iniciadas, integrações, entrevistas de desligamento, treinamentos.
+ */
+export type Marcos = [number, number, number, number, number, number];
+
+/**
+ * O acumulado do relato já contado, por unidade e mês — `relatoAcumulado/{escopo}_{AAAA-MM}`.
+ * Gravado só pelo job das 18h (conta de serviço); a regra do banco não deixa
+ * ninguém escrever pelo app.
+ */
+export interface ResumoAcumulado {
+  escopo: string;
+  /** AAAA-MM */
+  mes: string;
+  versaoRegra: number;
+  /** AAAA-MM-DD: o log até este dia (inclusive) já está nos `dias`. */
+  seladoAte: string;
+  geradoEm?: string;
+  /** 'DD' → e-mail (minúsculo) → os 6 marcos. Dia sem marco fica ausente. */
+  dias: Record<string, Record<string, number[]>>;
+}
+
+const ROTULOS_DOS_MARCOS: [string, string][] = [
+  ['seleção conduzida', 'seleções conduzidas'],
+  ['vaga aberta', 'vagas abertas'],
+  ['experiência iniciada', 'experiências iniciadas'],
+  ['integração', 'integrações'],
+  ['entrevista de desligamento', 'entrevistas de desligamento'],
+  ['treinamento', 'treinamentos'],
+];
+
 /** Contagens que valem somar num período — os marcos do trabalho, não os ajustes. */
-function marcos(entradas: EntradaLog[], diarios: Diario[], nomeDe: Map<string, string>): string[] {
+export function contarMarcos(entradas: EntradaLog[]): Marcos {
   const conta = (f: (e: EntradaLog) => boolean) => entradas.filter(f).length;
   const vagas = entradas
     .filter(e => e.modulo === 'Vagas' && e.acao === 'CRIOU' && !ehImportacao(e) && !ehSelecao(e))
     .reduce((t, e) => t + Math.max(1, num(e.ref, 'quantidade')), 0);
-  const itens: [number, string, string][] = [
-    [conta(e => ehSelecao(e) && e.acao === 'ALTEROU' && !REGISTRO_DE_TELA.has(String(e.ref?.tipo))), 'seleção conduzida', 'seleções conduzidas'],
-    [vagas, 'vaga aberta', 'vagas abertas'],
-    [conta(e => e.modulo === 'Experiências' && e.acao === 'CRIOU' && !ehImportacao(e)), 'experiência iniciada', 'experiências iniciadas'],
-    [conta(e => e.modulo === 'Integrações' && e.acao === 'CRIOU' && !ehImportacao(e)), 'integração', 'integrações'],
-    [conta(e => e.modulo === 'Entrevistas' && e.acao === 'CRIOU'), 'entrevista de desligamento', 'entrevistas de desligamento'],
-    [conta(e => e.modulo === 'Treinamentos' && e.acao === 'CRIOU' && !ehImportacao(e)), 'treinamento', 'treinamentos'],
+  return [
+    conta(e => ehSelecao(e) && e.acao === 'ALTEROU' && !REGISTRO_DE_TELA.has(String(e.ref?.tipo))),
+    vagas,
+    conta(e => e.modulo === 'Experiências' && e.acao === 'CRIOU' && !ehImportacao(e)),
+    conta(e => e.modulo === 'Integrações' && e.acao === 'CRIOU' && !ehImportacao(e)),
+    conta(e => e.modulo === 'Entrevistas' && e.acao === 'CRIOU'),
+    conta(e => e.modulo === 'Treinamentos' && e.acao === 'CRIOU' && !ehImportacao(e)),
   ];
-  const doSistema = itens.filter(([n]) => n > 0).map(([n, um, varios]) => plural(n, um, varios));
+}
+
+/** As frases do acumulado: os marcos diferentes de zero e as tarefas do "Meu dia". */
+export function formatarMarcos(contagem: readonly number[], diarios: Diario[], nomeDe: Map<string, string>): string[] {
+  const doSistema = ROTULOS_DOS_MARCOS
+    .map(([um, varios], i) => [contagem[i] || 0, um, varios] as [number, string, string])
+    .filter(([n]) => n > 0)
+    .map(([n, um, varios]) => plural(n, um, varios));
 
   // As tarefas da equipe somam pelo id, e aparecem como "Nome: total" — o
   // mesmo formato da frase do dia. Ordem: a da lista, não a do banco.
@@ -418,16 +477,82 @@ function marcos(entradas: EntradaLog[], diarios: Diario[], nomeDe: Map<string, s
   return [...doSistema, ...informadas];
 }
 
+/** E-mail como chave: minúsculo e sem espaço. */
+const quem = (e: string) => (e || '').trim().toLowerCase();
+
+/**
+ * O que entra no relato: `sistema` é o autor de import e manutenção feitos
+ * fora da tela (e o que o app grava sem usuário logado) — não é gente, não
+ * recebe relato. EXPORTOU (download de planilha) é auditoria, não trabalho do
+ * dia. Cadastro é manutenção do sistema.
+ */
+const entraNoRelato = (e: EntradaLog) =>
+  !CADASTROS.has(e.modulo) && quem(e.usuario) !== 'sistema' && e.acao !== 'EXPORTOU';
+
+/** DD/MM/AAAA → AAAA-MM. */
+const mesISO = (dia: string) => `${dia.slice(6)}-${dia.slice(3, 5)}`;
+
+/**
+ * Os `dias` do resumo de UMA unidade num mês, de `de` a `ate` (AAAA-MM-DD,
+ * inclusive): por dia, por pessoa, os 6 marcos. Só o log daquela unidade
+ * (`escopo`) — o resumo não pode conter o que o Coordenador dela não lê no log.
+ * Log sem `escopo` (legado) não entra em resumo nenhum.
+ */
+export function agregarDias(
+  logs: EntradaLog[], escopo: string, mes: string, de: string, ate: string,
+): Record<string, Record<string, number[]>> {
+  const grupos = new Map<string, Map<string, EntradaLog[]>>();
+  for (const e of logs) {
+    if (e.escopo !== escopo || !entraNoRelato(e) || !quem(e.usuario)) continue;
+    const dia = diaEmFortaleza(e.timestamp);
+    if (!dia || mesISO(dia) !== mes) continue;
+    const iso = `${mes}-${dia.slice(0, 2)}`;
+    if (iso < de || iso > ate) continue;
+    const doDia = grupos.get(dia.slice(0, 2)) || new Map<string, EntradaLog[]>();
+    doDia.set(quem(e.usuario), [...(doDia.get(quem(e.usuario)) || []), e]);
+    grupos.set(dia.slice(0, 2), doDia);
+  }
+  const dias: Record<string, Record<string, number[]>> = {};
+  for (const dd of [...grupos.keys()].sort()) {
+    const pessoas: Record<string, number[]> = {};
+    for (const email of [...grupos.get(dd)!.keys()].sort()) {
+      const c = contarMarcos(grupos.get(dd)!.get(email)!);
+      if (c.some(n => n > 0)) pessoas[email] = c;
+    }
+    if (Object.keys(pessoas).length) dias[dd] = pessoas;
+  }
+  return dias;
+}
+
+/** Os resumos que valem: versão certa e forma certa. Chave: `{escopo}_{AAAA-MM}`. */
+function resumosValidos(base: ResumoAcumulado[] | undefined): Map<string, ResumoAcumulado> {
+  const validos = new Map<string, ResumoAcumulado>();
+  for (const r of base || []) {
+    if (!r || r.versaoRegra !== VERSAO_REGRA || !/^\d{4}-\d{2}$/.test(r.mes) || !/^\d{4}-\d{2}-\d{2}$/.test(r.seladoAte)) continue;
+    validos.set(`${r.escopo}_${r.mes}`, r);
+  }
+  return validos;
+}
+
 // ─── entrada ───────────────────────────────────────────────────────────────
 
 /**
- * @param logs      o log do ANO até o dia (o acumulado precisa dele); a função
- *                  recorta o dia, o mês e o ano por conta própria
- * @param diarios   o que cada pessoa informou à mão, do ano
+ * @param logs      o log até o dia; a função recorta o dia, o mês e o ano por
+ *                  conta própria. SEM `base`, tem de ser o log do ANO (o
+ *                  acumulado precisa dele). COM `base`, basta o log dos dias
+ *                  que os resumos não cobrem (ver `logNecessarioDesde`, na
+ *                  cópia da tela) — log a mais não conta duas vezes.
+ * @param diarios   o que cada pessoa informou à mão, do ano (lido ao vivo:
+ *                  é editável, não entra no resumo)
  * @param dia       DD/MM/AAAA no fuso de Fortaleza
  * @param nomes     e-mail (minúsculo) → nome de exibição
  * @param tarefas   a lista da equipe (sem as padrão: a função as acrescenta).
  *                  Arquivadas entram também — dão nome ao que já foi contado.
+ * @param base      os resumos de `relatoAcumulado` do ano. Para cada linha do
+ *                  log: se há resumo válido da unidade e do mês dela, e o dia
+ *                  dela é ≤ `seladoAte`, ela já está no resumo e o log é
+ *                  ignorado; senão conta pelo log. Resumo de outra versão da
+ *                  regra é ignorado.
  */
 export function relatoPorPessoa(
   logs: EntradaLog[],
@@ -435,14 +560,20 @@ export function relatoPorPessoa(
   dia: string,
   nomes: Map<string, string> = new Map(),
   tarefas: Tarefa[] = [],
+  base?: ResumoAcumulado[],
 ): RelatoPessoa[] {
-  const quem = (e: string) => (e || '').trim().toLowerCase();
-  // `sistema` é o autor de import e manutenção feitos fora da tela (e o que
-  // o app grava sem usuário logado): não é gente, não recebe relato.
-  // EXPORTOU (download de planilha) é auditoria, não trabalho do dia: fora do relato.
-  logs = logs.filter(e => !CADASTROS.has(e.modulo) && quem(e.usuario) !== 'sistema' && e.acao !== 'EXPORTOU');
+  logs = logs.filter(entraNoRelato);
   const doAno = logs.filter(e => quem(e.usuario) && ano(diaEmFortaleza(e.timestamp)) === ano(dia));
   const nomeDe = new Map(listaDeTarefas(tarefas).map(t => [t.id, t.nome]));
+  const resumos = resumosValidos(base);
+  const selo = (r: ResumoAcumulado) => r.seladoAte.replace(/-/g, '');
+
+  // Já contada no resumo: o log dela fica de fora do acumulado (sem contar duas vezes).
+  const noResumo = (e: EntradaLog) => {
+    const d = diaEmFortaleza(e.timestamp);
+    const r = resumos.get(`${e.escopo}_${mesISO(d)}`);
+    return !!r && ordem(d) <= selo(r);
+  };
 
   // Quem aparece no dia: mexeu no sistema OU informou algo no "Meu dia".
   const pessoasDoDia = new Set<string>();
@@ -452,12 +583,29 @@ export function relatoPorPessoa(
     if (d.data === dia && informou) pessoasDoDia.add(quem(d.email));
   }
 
+  /** Soma, do resumo, os dias até o selo e até `dia`; `soMes`: só o mês de `dia`. */
+  const doResumo = (email: string, soMes: boolean): number[] => {
+    const soma = [0, 0, 0, 0, 0, 0];
+    for (const r of resumos.values()) {
+      if (r.mes.slice(0, 4) !== ano(dia) || (soMes && r.mes !== mesISO(dia))) continue;
+      for (const [dd, pessoas] of Object.entries(r.dias || {})) {
+        const o = `${r.mes.replace('-', '')}${dd}`;
+        const c = pessoas?.[email];
+        if (o > selo(r) || o > ordem(dia) || !Array.isArray(c)) continue;
+        for (let i = 0; i < 6; i++) soma[i] += Math.max(0, Math.floor(Number(c[i])) || 0);
+      }
+    }
+    return soma;
+  };
+  const somar = (a: number[], b: number[]) => a.map((n, i) => n + (b[i] || 0));
+
   const resultado: RelatoPessoa[] = [];
   for (const email of pessoasDoDia) {
     const minhas = doAno.filter(e => quem(e.usuario) === email);
     const noDia = minhas.filter(e => diaEmFortaleza(e.timestamp) === dia);
-    const noMes = minhas.filter(e => mesAno(diaEmFortaleza(e.timestamp)) === mesAno(dia) && ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
-    const noAnoAteHoje = minhas.filter(e => ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
+    const foraDoResumo = resumos.size ? minhas.filter(e => !noResumo(e)) : minhas;
+    const noMes = foraDoResumo.filter(e => mesAno(diaEmFortaleza(e.timestamp)) === mesAno(dia) && ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
+    const noAnoAteHoje = foraDoResumo.filter(e => ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
     const meusDiarios = diarios.filter(d => quem(d.email) === email && ano(d.data) === ano(dia) && ordem(d.data) <= ordem(dia));
 
     resultado.push({
@@ -466,8 +614,8 @@ export function relatoPorPessoa(
       acoes: noDia.length,
       secoes: secoesDoDia(noDia, dia, meusDiarios.find(d => d.data === dia), nomeDe),
       acumulado: {
-        mes: marcos(noMes, meusDiarios.filter(d => mesAno(d.data) === mesAno(dia)), nomeDe),
-        ano: marcos(noAnoAteHoje, meusDiarios, nomeDe),
+        mes: formatarMarcos(somar(contarMarcos(noMes), doResumo(email, true)), meusDiarios.filter(d => mesAno(d.data) === mesAno(dia)), nomeDe),
+        ano: formatarMarcos(somar(contarMarcos(noAnoAteHoje), doResumo(email, false)), meusDiarios, nomeDe),
       },
     });
   }
@@ -480,4 +628,37 @@ export function relatoPorPessoa(
 function ordem(dia: string): string {
   const [d, m, a] = dia.split('/');
   return `${a}${m}${d}`;
+}
+
+/**
+ * Desde que dia (DD/MM/AAAA) a tela precisa do log para que o relato de `dia`
+ * com `base` saia igual ao relato com o log do ano inteiro. Nunca depois de
+ * `dia` — as frases do próprio dia vêm do log.
+ *
+ * Mês sem resumo válido (ausente, de outra versão da regra) conta inteiro como
+ * descoberto; mês com resumo fica descoberto do dia seguinte ao `seladoAte`.
+ * Só na cópia da tela: o job das 18h lê o ano e não precisa disto.
+ *
+ * @param escopos as unidades cujo log a tela lê (Coordenador: a dele; Admin: as duas)
+ */
+export function logNecessarioDesde(base: ResumoAcumulado[], escopos: string[], dia: string): string {
+  const resumos = resumosValidos(base);
+  const [, mm, aaaa] = dia.split('/');
+  for (let m = 1; m <= Number(mm); m++) {
+    const mes = `${aaaa}-${String(m).padStart(2, '0')}`;
+    let primeiro = '';
+    for (const escopo of escopos) {
+      const r = resumos.get(`${escopo}_${mes}`);
+      // Descoberto a partir do dia 1, ou do dia seguinte ao selo se o selo cai neste mês.
+      const desde = !r || r.seladoAte < `${mes}-01` ? 1
+        : r.seladoAte.slice(0, 7) === mes ? Number(r.seladoAte.slice(8)) + 1 : 99;
+      const ultimoDoMes = new Date(Date.UTC(Number(aaaa), m, 0)).getUTCDate();
+      if (desde <= ultimoDoMes) {
+        const o = `${mes.replace('-', '')}${String(desde).padStart(2, '0')}`;
+        if (!primeiro || o < primeiro) primeiro = o;
+      }
+    }
+    if (primeiro) return primeiro < ordem(dia) ? `${primeiro.slice(6)}/${primeiro.slice(4, 6)}/${primeiro.slice(0, 4)}` : dia;
+  }
+  return dia;
 }

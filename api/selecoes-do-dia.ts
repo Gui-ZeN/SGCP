@@ -25,7 +25,8 @@
  * A conta de serviço é necessária porque o cron roda sem usuário logado: não há
  * token de ninguém para o Firestore autorizar. Precisa de LEITURA (logs,
  * diario, usuarios, config) e de ESCRITA em `config/notificacoes`, onde cada
- * execução deixa o registro do que fez — `roles/datastore.user`.
+ * execução deixa o registro do que fez, e em `relatoAcumulado` (o acumulado
+ * selado que a tela lê) — `roles/datastore.user`.
  */
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
@@ -58,6 +59,8 @@ export interface EntradaLog {
   detalhes: string;
   /** Campos da ação. Ausente nos registros anteriores a 22/09/2026. */
   ref?: Ref;
+  /** Unidade do registro ('colegio' | 'universidade'). Ausente nos legados (antes de 14/10/2026). */
+  escopo?: string;
 }
 
 /**
@@ -118,13 +121,18 @@ export interface RelatoPessoa {
 
 // ─── datas ──────────────────────────────────────────────────────────────────
 
+// Um formatador só: criar um Intl.DateTimeFormat por chamada custava dezenas de
+// µs, e o relato do ano chama isto dezenas de milhares de vezes (reconstrução
+// do acumulado, 07/12/2026).
+const FORMATO_FORTALEZA = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', year: 'numeric',
+});
+
 /** DD/MM/AAAA de um instante, no fuso de Fortaleza (UTC-3, sem verão). */
 export function diaEmFortaleza(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', year: 'numeric',
-  }).format(d);
+  return FORMATO_FORTALEZA.format(d);
 }
 
 const mesAno = (dia: string) => dia.slice(3);  // MM/AAAA
@@ -405,21 +413,73 @@ function secoesDoDia(entradas: EntradaLog[], dia: string, diario: Diario | undef
 
 // ─── acumulado ─────────────────────────────────────────────────────────────
 
+/**
+ * Versão da regra de `contarMarcos`. O resumo gravado (`relatoAcumulado`) leva
+ * este número, e resumo de versão diferente é IGNORADO — o job das 18h refaz
+ * o mês e o script `reconstruir-acumulado` refaz o ano.
+ *
+ * ⚠️ Mudou o que conta como marco (filtro, módulo, ordem das 6 posições)? Suba
+ * este número nas DUAS cópias e rode `npx tsx scripts/reconstruir-acumulado.mjs
+ * --gravar` depois do deploy. Sem isso, o acumulado da tela soma números
+ * contados pela regra velha com números contados pela nova. O teste "suba
+ * VERSAO_REGRA" falha quando a saída de `contarMarcos` muda.
+ */
+export const VERSAO_REGRA = 1;
+
+/**
+ * Os 6 marcos, nesta ordem: seleções conduzidas, vagas abertas, experiências
+ * iniciadas, integrações, entrevistas de desligamento, treinamentos.
+ */
+export type Marcos = [number, number, number, number, number, number];
+
+/**
+ * O acumulado do relato já contado, por unidade e mês — `relatoAcumulado/{escopo}_{AAAA-MM}`.
+ * Gravado só pelo job das 18h (conta de serviço); a regra do banco não deixa
+ * ninguém escrever pelo app.
+ */
+export interface ResumoAcumulado {
+  escopo: string;
+  /** AAAA-MM */
+  mes: string;
+  versaoRegra: number;
+  /** AAAA-MM-DD: o log até este dia (inclusive) já está nos `dias`. */
+  seladoAte: string;
+  geradoEm?: string;
+  /** 'DD' → e-mail (minúsculo) → os 6 marcos. Dia sem marco fica ausente. */
+  dias: Record<string, Record<string, number[]>>;
+}
+
+const ROTULOS_DOS_MARCOS: [string, string][] = [
+  ['seleção conduzida', 'seleções conduzidas'],
+  ['vaga aberta', 'vagas abertas'],
+  ['experiência iniciada', 'experiências iniciadas'],
+  ['integração', 'integrações'],
+  ['entrevista de desligamento', 'entrevistas de desligamento'],
+  ['treinamento', 'treinamentos'],
+];
+
 /** Contagens que valem somar num período — os marcos do trabalho, não os ajustes. */
-function marcos(entradas: EntradaLog[], diarios: Diario[], nomeDe: Map<string, string>): string[] {
+export function contarMarcos(entradas: EntradaLog[]): Marcos {
   const conta = (f: (e: EntradaLog) => boolean) => entradas.filter(f).length;
   const vagas = entradas
     .filter(e => e.modulo === 'Vagas' && e.acao === 'CRIOU' && !ehImportacao(e) && !ehSelecao(e))
     .reduce((t, e) => t + Math.max(1, num(e.ref, 'quantidade')), 0);
-  const itens: [number, string, string][] = [
-    [conta(e => ehSelecao(e) && e.acao === 'ALTEROU' && !REGISTRO_DE_TELA.has(String(e.ref?.tipo))), 'seleção conduzida', 'seleções conduzidas'],
-    [vagas, 'vaga aberta', 'vagas abertas'],
-    [conta(e => e.modulo === 'Experiências' && e.acao === 'CRIOU' && !ehImportacao(e)), 'experiência iniciada', 'experiências iniciadas'],
-    [conta(e => e.modulo === 'Integrações' && e.acao === 'CRIOU' && !ehImportacao(e)), 'integração', 'integrações'],
-    [conta(e => e.modulo === 'Entrevistas' && e.acao === 'CRIOU'), 'entrevista de desligamento', 'entrevistas de desligamento'],
-    [conta(e => e.modulo === 'Treinamentos' && e.acao === 'CRIOU' && !ehImportacao(e)), 'treinamento', 'treinamentos'],
+  return [
+    conta(e => ehSelecao(e) && e.acao === 'ALTEROU' && !REGISTRO_DE_TELA.has(String(e.ref?.tipo))),
+    vagas,
+    conta(e => e.modulo === 'Experiências' && e.acao === 'CRIOU' && !ehImportacao(e)),
+    conta(e => e.modulo === 'Integrações' && e.acao === 'CRIOU' && !ehImportacao(e)),
+    conta(e => e.modulo === 'Entrevistas' && e.acao === 'CRIOU'),
+    conta(e => e.modulo === 'Treinamentos' && e.acao === 'CRIOU' && !ehImportacao(e)),
   ];
-  const doSistema = itens.filter(([n]) => n > 0).map(([n, um, varios]) => plural(n, um, varios));
+}
+
+/** As frases do acumulado: os marcos diferentes de zero e as tarefas do "Meu dia". */
+export function formatarMarcos(contagem: readonly number[], diarios: Diario[], nomeDe: Map<string, string>): string[] {
+  const doSistema = ROTULOS_DOS_MARCOS
+    .map(([um, varios], i) => [contagem[i] || 0, um, varios] as [number, string, string])
+    .filter(([n]) => n > 0)
+    .map(([n, um, varios]) => plural(n, um, varios));
 
   // As tarefas da equipe somam pelo id, e aparecem como "Nome: total" — o
   // mesmo formato da frase do dia. Ordem: a da lista, não a do banco.
@@ -438,16 +498,82 @@ function marcos(entradas: EntradaLog[], diarios: Diario[], nomeDe: Map<string, s
   return [...doSistema, ...informadas];
 }
 
+/** E-mail como chave: minúsculo e sem espaço. */
+const quem = (e: string) => (e || '').trim().toLowerCase();
+
+/**
+ * O que entra no relato: `sistema` é o autor de import e manutenção feitos
+ * fora da tela (e o que o app grava sem usuário logado) — não é gente, não
+ * recebe relato. EXPORTOU (download de planilha) é auditoria, não trabalho do
+ * dia. Cadastro é manutenção do sistema.
+ */
+const entraNoRelato = (e: EntradaLog) =>
+  !CADASTROS.has(e.modulo) && quem(e.usuario) !== 'sistema' && e.acao !== 'EXPORTOU';
+
+/** DD/MM/AAAA → AAAA-MM. */
+const mesISO = (dia: string) => `${dia.slice(6)}-${dia.slice(3, 5)}`;
+
+/**
+ * Os `dias` do resumo de UMA unidade num mês, de `de` a `ate` (AAAA-MM-DD,
+ * inclusive): por dia, por pessoa, os 6 marcos. Só o log daquela unidade
+ * (`escopo`) — o resumo não pode conter o que o Coordenador dela não lê no log.
+ * Log sem `escopo` (legado) não entra em resumo nenhum.
+ */
+export function agregarDias(
+  logs: EntradaLog[], escopo: string, mes: string, de: string, ate: string,
+): Record<string, Record<string, number[]>> {
+  const grupos = new Map<string, Map<string, EntradaLog[]>>();
+  for (const e of logs) {
+    if (e.escopo !== escopo || !entraNoRelato(e) || !quem(e.usuario)) continue;
+    const dia = diaEmFortaleza(e.timestamp);
+    if (!dia || mesISO(dia) !== mes) continue;
+    const iso = `${mes}-${dia.slice(0, 2)}`;
+    if (iso < de || iso > ate) continue;
+    const doDia = grupos.get(dia.slice(0, 2)) || new Map<string, EntradaLog[]>();
+    doDia.set(quem(e.usuario), [...(doDia.get(quem(e.usuario)) || []), e]);
+    grupos.set(dia.slice(0, 2), doDia);
+  }
+  const dias: Record<string, Record<string, number[]>> = {};
+  for (const dd of [...grupos.keys()].sort()) {
+    const pessoas: Record<string, number[]> = {};
+    for (const email of [...grupos.get(dd)!.keys()].sort()) {
+      const c = contarMarcos(grupos.get(dd)!.get(email)!);
+      if (c.some(n => n > 0)) pessoas[email] = c;
+    }
+    if (Object.keys(pessoas).length) dias[dd] = pessoas;
+  }
+  return dias;
+}
+
+/** Os resumos que valem: versão certa e forma certa. Chave: `{escopo}_{AAAA-MM}`. */
+function resumosValidos(base: ResumoAcumulado[] | undefined): Map<string, ResumoAcumulado> {
+  const validos = new Map<string, ResumoAcumulado>();
+  for (const r of base || []) {
+    if (!r || r.versaoRegra !== VERSAO_REGRA || !/^\d{4}-\d{2}$/.test(r.mes) || !/^\d{4}-\d{2}-\d{2}$/.test(r.seladoAte)) continue;
+    validos.set(`${r.escopo}_${r.mes}`, r);
+  }
+  return validos;
+}
+
 // ─── entrada ───────────────────────────────────────────────────────────────
 
 /**
- * @param logs      o log do ANO até o dia (o acumulado precisa dele); a função
- *                  recorta o dia, o mês e o ano por conta própria
- * @param diarios   o que cada pessoa informou à mão, do ano
+ * @param logs      o log até o dia; a função recorta o dia, o mês e o ano por
+ *                  conta própria. SEM `base`, tem de ser o log do ANO (o
+ *                  acumulado precisa dele). COM `base`, basta o log dos dias
+ *                  que os resumos não cobrem (ver `logNecessarioDesde`, na
+ *                  cópia da tela) — log a mais não conta duas vezes.
+ * @param diarios   o que cada pessoa informou à mão, do ano (lido ao vivo:
+ *                  é editável, não entra no resumo)
  * @param dia       DD/MM/AAAA no fuso de Fortaleza
  * @param nomes     e-mail (minúsculo) → nome de exibição
  * @param tarefas   a lista da equipe (sem as padrão: a função as acrescenta).
  *                  Arquivadas entram também — dão nome ao que já foi contado.
+ * @param base      os resumos de `relatoAcumulado` do ano. Para cada linha do
+ *                  log: se há resumo válido da unidade e do mês dela, e o dia
+ *                  dela é ≤ `seladoAte`, ela já está no resumo e o log é
+ *                  ignorado; senão conta pelo log. Resumo de outra versão da
+ *                  regra é ignorado.
  */
 export function relatoPorPessoa(
   logs: EntradaLog[],
@@ -455,14 +581,20 @@ export function relatoPorPessoa(
   dia: string,
   nomes: Map<string, string> = new Map(),
   tarefas: Tarefa[] = [],
+  base?: ResumoAcumulado[],
 ): RelatoPessoa[] {
-  const quem = (e: string) => (e || '').trim().toLowerCase();
-  // `sistema` é o autor de import e manutenção feitos fora da tela (e o que
-  // o app grava sem usuário logado): não é gente, não recebe relato.
-  // EXPORTOU (download de planilha) é auditoria, não trabalho do dia: fora do relato.
-  logs = logs.filter(e => !CADASTROS.has(e.modulo) && quem(e.usuario) !== 'sistema' && e.acao !== 'EXPORTOU');
+  logs = logs.filter(entraNoRelato);
   const doAno = logs.filter(e => quem(e.usuario) && ano(diaEmFortaleza(e.timestamp)) === ano(dia));
   const nomeDe = new Map(listaDeTarefas(tarefas).map(t => [t.id, t.nome]));
+  const resumos = resumosValidos(base);
+  const selo = (r: ResumoAcumulado) => r.seladoAte.replace(/-/g, '');
+
+  // Já contada no resumo: o log dela fica de fora do acumulado (sem contar duas vezes).
+  const noResumo = (e: EntradaLog) => {
+    const d = diaEmFortaleza(e.timestamp);
+    const r = resumos.get(`${e.escopo}_${mesISO(d)}`);
+    return !!r && ordem(d) <= selo(r);
+  };
 
   // Quem aparece no dia: mexeu no sistema OU informou algo no "Meu dia".
   const pessoasDoDia = new Set<string>();
@@ -472,12 +604,29 @@ export function relatoPorPessoa(
     if (d.data === dia && informou) pessoasDoDia.add(quem(d.email));
   }
 
+  /** Soma, do resumo, os dias até o selo e até `dia`; `soMes`: só o mês de `dia`. */
+  const doResumo = (email: string, soMes: boolean): number[] => {
+    const soma = [0, 0, 0, 0, 0, 0];
+    for (const r of resumos.values()) {
+      if (r.mes.slice(0, 4) !== ano(dia) || (soMes && r.mes !== mesISO(dia))) continue;
+      for (const [dd, pessoas] of Object.entries(r.dias || {})) {
+        const o = `${r.mes.replace('-', '')}${dd}`;
+        const c = pessoas?.[email];
+        if (o > selo(r) || o > ordem(dia) || !Array.isArray(c)) continue;
+        for (let i = 0; i < 6; i++) soma[i] += Math.max(0, Math.floor(Number(c[i])) || 0);
+      }
+    }
+    return soma;
+  };
+  const somar = (a: number[], b: number[]) => a.map((n, i) => n + (b[i] || 0));
+
   const resultado: RelatoPessoa[] = [];
   for (const email of pessoasDoDia) {
     const minhas = doAno.filter(e => quem(e.usuario) === email);
     const noDia = minhas.filter(e => diaEmFortaleza(e.timestamp) === dia);
-    const noMes = minhas.filter(e => mesAno(diaEmFortaleza(e.timestamp)) === mesAno(dia) && ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
-    const noAnoAteHoje = minhas.filter(e => ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
+    const foraDoResumo = resumos.size ? minhas.filter(e => !noResumo(e)) : minhas;
+    const noMes = foraDoResumo.filter(e => mesAno(diaEmFortaleza(e.timestamp)) === mesAno(dia) && ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
+    const noAnoAteHoje = foraDoResumo.filter(e => ordem(diaEmFortaleza(e.timestamp)) <= ordem(dia));
     const meusDiarios = diarios.filter(d => quem(d.email) === email && ano(d.data) === ano(dia) && ordem(d.data) <= ordem(dia));
 
     resultado.push({
@@ -486,8 +635,8 @@ export function relatoPorPessoa(
       acoes: noDia.length,
       secoes: secoesDoDia(noDia, dia, meusDiarios.find(d => d.data === dia), nomeDe),
       acumulado: {
-        mes: marcos(noMes, meusDiarios.filter(d => mesAno(d.data) === mesAno(dia)), nomeDe),
-        ano: marcos(noAnoAteHoje, meusDiarios, nomeDe),
+        mes: formatarMarcos(somar(contarMarcos(noMes), doResumo(email, true)), meusDiarios.filter(d => mesAno(d.data) === mesAno(dia)), nomeDe),
+        ano: formatarMarcos(somar(contarMarcos(noAnoAteHoje), doResumo(email, false)), meusDiarios, nomeDe),
       },
     });
   }
@@ -796,7 +945,7 @@ async function lerColecao(colecao: string, token: string): Promise<any[]> {
  * log sem `escopo` (anterior à migração ou gravado sem autor com unidade), e um
  * dia de log é pouco documento.
  */
-async function lerLog(dia: string, token: string, desde: 'dia' | 'ano'): Promise<EntradaLog[]> {
+export async function lerLog(dia: string, token: string, desde: 'dia' | 'ano'): Promise<EntradaLog[]> {
   const [d, m, a] = dia.split('/');
   const inicioDoDia = new Date(`${a}-${m}-${d}T03:00:00.000Z`);
   const inicio = desde === 'ano' ? new Date(`${a}-01-01T03:00:00.000Z`) : inicioDoDia;
@@ -833,6 +982,8 @@ async function lerLog(dia: string, token: string, desde: 'dia' | 'ano'): Promise
       modulo: campoTexto(x.document, 'modulo'),
       detalhes: campoTexto(x.document, 'detalhes'),
       ref: lerMapa(x.document?.fields?.ref),
+      // A unidade separa o acumulado (relatoAcumulado/{escopo}_…). Legado sem ela: undefined.
+      ...(campoTexto(x.document, 'escopo') ? { escopo: campoTexto(x.document, 'escopo') } : {}),
     }));
 }
 
@@ -866,6 +1017,177 @@ async function lerTarefas(token: string): Promise<Tarefa[]> {
     arquivada: d.fields?.arquivada?.booleanValue === true,
     ...(d.fields?.ordem ? { ordem: campoNumero(d, 'ordem') } : {}),
   }));
+}
+
+// ═══ O acumulado selado (relatoAcumulado) ══════════════════════════════════
+//
+// O Resumo do Dia lia, por sessão, o log do ano inteiro só para somar o
+// acumulado do mês e do ano (medição de 03/12/2026: ~2,5 mil + ~2,3 mil
+// leituras, crescendo). O log é imutável, então o que já passou pode ser
+// contado uma vez e guardado: `relatoAcumulado/{escopo}_{AAAA-MM}`. A tela soma
+// o resumo até `seladoAte` e o log só dos dias depois dele (relatoPorPessoa
+// com `base`).
+
+/**
+ * As unidades cujo resumo o job grava. As duas: o Admin vê as duas no Resumo
+ * do Dia (decisão de 07/12/2026). Cada documento só tem o log da própria
+ * unidade (`agregarDias` separa por `escopo`) — o que o Coordenador dela já lê.
+ */
+export const ESCOPOS_DO_RESUMO = ['colegio', 'universidade'];
+
+/**
+ * Quantos dias antes do selo o job reconta. O log é imutável, mas pode chegar
+ * atrasado (fila offline do app grava com o horário da ação): a reconta pega
+ * o que entrou depois de o dia ter sido selado.
+ */
+export const JANELA_DE_REVISAO = 7;
+
+/** AAAA-MM-DD + n dias. Aritmética de CALENDÁRIO (meia-noite UTC só como suporte), não instante. */
+export function somarDias(iso: string, n: number): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, d + n)).toISOString().slice(0, 10);
+}
+const fimDoMes = (mes: string) => somarDias(`${somarDias(`${mes}-01`, 31).slice(0, 7)}-01`, -1);
+
+/**
+ * O resumo de um mês de uma unidade, selado até `ate`.
+ *
+ * Com o resumo anterior válido (mesma VERSAO_REGRA), reconta só os dias de
+ * `de` a `ate` e mantém os outros. Sem ele, ou de outra versão, refaz o mês
+ * inteiro — por isso `logs` precisa cobrir o mês desde o dia 1.
+ */
+export function selarMes(
+  logs: EntradaLog[], escopo: string, mes: string, de: string, ate: string,
+  anterior: ResumoAcumulado | undefined, geradoEm: string,
+): ResumoAcumulado {
+  const valido = anterior?.versaoRegra === VERSAO_REGRA;
+  const inicio = valido && de > `${mes}-01` ? de : `${mes}-01`;
+  const fim = ate < fimDoMes(mes) ? ate : fimDoMes(mes);
+  const dias: Record<string, Record<string, number[]>> = {};
+  if (valido) {
+    for (const [dd, v] of Object.entries(anterior!.dias || {})) {
+      if (`${mes}-${dd}` < inicio || `${mes}-${dd}` > fim) dias[dd] = v;
+    }
+  }
+  Object.assign(dias, agregarDias(logs, escopo, mes, inicio, fim));
+  const ordenado = Object.fromEntries(Object.keys(dias).sort().map(dd => [dd, dias[dd]]));
+  const seladoAte = valido && anterior!.seladoAte > ate ? anterior!.seladoAte : ate;
+  return { escopo, mes, versaoRegra: VERSAO_REGRA, seladoAte, geradoEm, dias: ordenado };
+}
+
+/** Valor simples → Value do Firestore REST (texto, inteiro, lista, mapa). */
+export function paraValor(v: unknown): any {
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'number') return { integerValue: String(Math.trunc(v)) };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(paraValor) } };
+  if (v && typeof v === 'object') {
+    return { mapValue: { fields: Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, paraValor(x)])) } };
+  }
+  return { nullValue: null };
+}
+
+/** Value do Firestore REST → valor simples. */
+export function deValor(v: any): any {
+  if (!v) return undefined;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(deValor);
+  if ('mapValue' in v) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, deValor(x)]));
+  return undefined;
+}
+
+const NOME_BASE = `projects/${PROJETO}/databases/${BANCO}/documents`;
+export const COLECAO_ACUMULADO = 'relatoAcumulado';
+
+/** Os resumos pedidos, numa requisição só (batchGet). Ausente fica fora do mapa. */
+async function lerResumos(ids: string[], token: string): Promise<Map<string, ResumoAcumulado>> {
+  const r = await fetch(`${BASE}:batchGet`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documents: ids.map(id => `${NOME_BASE}/${COLECAO_ACUMULADO}/${id}`) }),
+  });
+  const j: any = await r.json();
+  if (!Array.isArray(j)) throw new Error(`${COLECAO_ACUMULADO}: ${j?.error?.message || `leitura ${r.status}`}`);
+  const resumos = new Map<string, ResumoAcumulado>();
+  for (const x of j) {
+    if (!x.found) continue;
+    resumos.set(x.found.name.split('/').pop(), deValor({ mapValue: { fields: x.found.fields } }));
+  }
+  return resumos;
+}
+
+/**
+ * Grava os resumos INTEIROS, num commit só (atômico: ou todos ou nenhum).
+ * Documento inteiro de propósito: `updateMask` com caminho pontilhado
+ * transformaria o ponto do e-mail em aninhamento.
+ */
+export async function gravarResumos(docs: ResumoAcumulado[], token: string, base = BASE): Promise<void> {
+  if (!docs.length) return;
+  const r = await fetch(`${base}:commit`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      writes: docs.map(d => ({
+        update: { name: `${NOME_BASE}/${COLECAO_ACUMULADO}/${d.escopo}_${d.mes}`, fields: paraValor(d).mapValue.fields },
+      })),
+    }),
+  });
+  if (!r.ok) {
+    const j: any = await r.json().catch(() => ({}));
+    throw new Error(`${COLECAO_ACUMULADO}: gravação ${r.status} ${String(j?.error?.message || '').slice(0, 100)}`);
+  }
+}
+
+/**
+ * Sela o acumulado até ONTEM (hoje ainda recebe log depois das 18h), para
+ * cada unidade de ESCOPOS_DO_RESUMO, a partir do log do ANO já lido.
+ *
+ * Lê os resumos do mês de ontem e do anterior (uma requisição). Reconta de
+ * `seladoAte − JANELA_DE_REVISAO` até ontem; sem resumo válido, do dia 1 do
+ * mês anterior. Mês com resumo ausente ou de outra versão é refeito inteiro.
+ * Idempotente: rodar de novo no mesmo dia grava o mesmo conteúdo.
+ *
+ * Nunca toca o ano anterior: o log lido começa em 1º de janeiro, e recontar
+ * dezembro com ele apagaria dezembro.
+ *
+ * @returns o que fazer constar em `ultimoDisparo.acumulado`
+ */
+export async function selarAcumulado(
+  logsDoAno: EntradaLog[], dia: string, token: string, contarLidos: (n: number) => void = () => {},
+): Promise<string> {
+  const [d, m, a] = dia.split('/');
+  const ontem = somarDias(`${a}-${m}-${d}`, -1);
+  if (ontem.slice(0, 4) !== a) return 'nada a selar (1º de janeiro)';
+  const mesDeOntem = ontem.slice(0, 7);
+  const mesAnterior = somarDias(`${mesDeOntem}-01`, -1).slice(0, 7);
+  const meses = mesAnterior.slice(0, 4) === a ? [mesAnterior, mesDeOntem] : [mesDeOntem];
+
+  const existentes = await lerResumos(ESCOPOS_DO_RESUMO.flatMap(e => meses.map(ms => `${e}_${ms}`)), token);
+  contarLidos(existentes.size);
+
+  const geradoEm = new Date().toISOString(); // instante (UTC) da gravação — não é data de negócio
+  const docs: ResumoAcumulado[] = [];
+  for (const escopo of ESCOPOS_DO_RESUMO) {
+    const selos = meses
+      .map(ms => existentes.get(`${escopo}_${ms}`))
+      .filter(r => r?.versaoRegra === VERSAO_REGRA)
+      .map(r => r!.seladoAte)
+      .sort();
+    const primeiroDia = `${meses[0]}-01`;
+    const janela = selos.length ? somarDias(selos[selos.length - 1], -JANELA_DE_REVISAO) : primeiroDia;
+    const inicio = janela < primeiroDia ? primeiroDia : janela;
+    for (const ms of meses) {
+      const anterior = existentes.get(`${escopo}_${ms}`);
+      // Em dia e fora da janela: não regrava.
+      if (anterior?.versaoRegra === VERSAO_REGRA && fimDoMes(ms) < inicio) continue;
+      docs.push(selarMes(logsDoAno, escopo, ms, inicio, ontem, anterior, geradoEm));
+    }
+  }
+  await gravarResumos(docs, token);
+  return `selado até ${ontem} (${docs.length} documento(s))`;
 }
 
 /**
@@ -995,7 +1317,18 @@ export default async function handler(req: any, res: any) {
     }
 
     // Há alguém: agora o ano, para o acumulado do mês e do ano.
-    const pessoas = doColegio(lidos(await lerLog(dia, token, 'ano')));
+    const logDoAno = lidos(await lerLog(dia, token, 'ano'));
+    const pessoas = doColegio(logDoAno);
+
+    // Com o ano já em mãos, sela o acumulado que a tela usa (relatoAcumulado).
+    // Falhar aqui NÃO impede o e-mail: a tela só lê mais log até o próximo selo.
+    let acumulado: string;
+    try {
+      acumulado = await selarAcumulado(logDoAno, dia, token, n => { docsLidos += n; });
+    } catch (e: any) {
+      acumulado = `falhou: ${String(e?.message || e).slice(0, 120)}`;
+      console.error('[selecoes-do-dia] acumulado não selado:', e?.message || e);
+    }
 
     const transporte = nodemailer.createTransport({
       service: 'gmail',
@@ -1032,7 +1365,7 @@ export default async function handler(req: any, res: any) {
       await registrarDisparo(token, {
         quando, dia, enviado: false,
         motivo: `falha no envio: ${falhas[0].slice(0, 140)}`,
-        docsLidos,
+        docsLidos, acumulado,
       });
       throw new Error(falhas[0]);
     }
@@ -1043,7 +1376,7 @@ export default async function handler(req: any, res: any) {
       emails: enviados,
       pessoas: pessoas.length,
       destinatarios: lista.length,
-      docsLidos,
+      docsLidos, acumulado,
     });
     return res.status(200).json({ enviado: true, dia, emails: enviados, pessoas: pessoas.length, destinatarios: lista.length, falhas });
   } catch (e: any) {

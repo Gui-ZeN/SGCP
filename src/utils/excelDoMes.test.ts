@@ -95,21 +95,76 @@ describe('excelDoMes', () => {
 
   it('pessoas: uma linha por não contratado ou desistente, por data, cargo e nome', () => {
     expect(pessoas.data.map(valores)).toEqual([
-      ['Data', 'Nome', 'Cargo', 'Sede', 'Resultado', 'Contratação', 'Motivo da desistência', 'Motivo da não contratação'],
-      ['10/09/2026', 'Ana', 'ASG', 'ALDEOTA', 'Aprovado', 'Não contratado', null, 'Sem motivo informado'],
-      ['10/09/2026', 'Bruna', 'ASG', 'ALDEOTA', 'Aprovado', 'Não contratado', null, 'Não passou nos testes'],
-      ['10/09/2026', 'Caio', 'ASG', 'ALDEOTA', 'Desistiu', null, 'Horário da vaga', null],
-      ['10/09/2026', 'Davi', 'ASG', 'ALDEOTA', 'Desistiu', null, 'Sem motivo informado', null],
-      ['20/09/2026', 'Fabi', 'Recepcionista', 'SUL', 'Aprovado', 'Não contratado', null, 'Motivo antigo fora da lista'],
+      CABECALHO_PESSOAS,
+      ['10/09/2026', 'Ana', 'ASG', 'ALDEOTA', 'Aprovado', 'Não contratado', null, 'Sem motivo informado', null, null],
+      ['10/09/2026', 'Bruna', 'ASG', 'ALDEOTA', 'Aprovado', 'Não contratado', null, 'Não passou nos testes', null, null],
+      ['10/09/2026', 'Caio', 'ASG', 'ALDEOTA', 'Desistiu', null, 'Horário da vaga', null, null, null],
+      ['10/09/2026', 'Davi', 'ASG', 'ALDEOTA', 'Desistiu', null, 'Sem motivo informado', null, null, null],
+      ['20/09/2026', 'Fabi', 'Recepcionista', 'SUL', 'Aprovado', 'Não contratado', null, 'Motivo antigo fora da lista', null, null],
     ]);
   });
 
   it('mês sem ninguém: as abas saem, com o aviso no lugar das linhas', () => {
     const [r, p] = excelDoMes({ ano: 2026, mes: 9, unidade: 'Colégio', selecoes: [], candidatos: [], vagasConcluidas: 0 });
     expect(bloco(r.data, 'Motivo da não contratação')).toEqual([['Motivo da não contratação', 'Quantidade'], ['Nenhum no mês', 0], ['Total', 0]]);
-    expect(p.data.map(valores)).toEqual([
-      ['Data', 'Nome', 'Cargo', 'Sede', 'Resultado', 'Contratação', 'Motivo da desistência', 'Motivo da não contratação'],
-      ['Nenhum candidato não contratado ou desistente neste mês.'],
+    expect(bloco(r.data, 'Não veio (conta como ausente)')).toEqual([
+      ['Não veio (conta como ausente)', 'Quantidade'], ['Sem interesse na vaga', 0], ['Sem retorno', 0], ['Trabalhando atualmente', 0], ['Total', 0],
     ]);
+    expect(p.data.map(valores)).toEqual([
+      CABECALHO_PESSOAS,
+      ['Nenhum candidato não contratado, desistente, sem interesse, sem retorno ou trabalhando neste mês.'],
+    ]);
+  });
+});
+
+const CABECALHO_PESSOAS = ['Data', 'Nome', 'Cargo', 'Sede', 'Resultado', 'Contratação', 'Motivo da desistência', 'Motivo da não contratação',
+  'Motivo da falta de interesse', 'Contatos tentados (sem retorno)'];
+
+describe('excelDoMes — sem interesse, sem retorno, trabalhando (07/12/2026)', () => {
+  const selecoes = [sel({ id: 'a', desistiram: 1, motivos: { 'horario da vaga': 1 } })];
+  const candidatos = [
+    cand({ selecaoId: 'a', nome: 'Ana', resultado: 'sem_interesse', motivo: 'local de trabalho distante' }), // grafia da lista
+    cand({ selecaoId: 'a', nome: 'Bia', resultado: 'sem_interesse', motivo: 'Local de trabalho distante' }),
+    cand({ selecaoId: 'a', nome: 'Caio', resultado: 'sem_interesse' }),
+    cand({ selecaoId: 'a', nome: 'Davi', resultado: 'sem_retorno', contatos: ['WhatsApp', 'Ligação'] }),
+    cand({ selecaoId: 'a', nome: 'Edu', resultado: 'sem_retorno' }),
+    cand({ selecaoId: 'a', nome: 'Fabi', resultado: 'trabalhando' }),
+    cand({ selecaoId: 'a', nome: 'Gil', resultado: 'desistiu', motivo: 'Horário da vaga' }),
+    cand({ selecaoId: 'a', nome: 'Hugo', resultado: 'ausente' }),                 // ausente comum: fora da aba Pessoas, como antes
+  ];
+  const [resumo, pessoas] = excelDoMes({ ano: 2026, mes: 9, unidade: 'Colégio', selecoes, candidatos, vagasConcluidas: 0 });
+
+  it('resumo: contagem dos três e os motivos do sem interesse num bloco próprio, sem mexer no da desistência', () => {
+    expect(bloco(resumo.data, 'Não veio (conta como ausente)')).toEqual([
+      ['Não veio (conta como ausente)', 'Quantidade'],
+      ['Sem interesse na vaga', 3], ['Sem retorno', 2], ['Trabalhando atualmente', 1], ['Total', 6],
+    ]);
+    expect(bloco(resumo.data, 'Motivo da falta de interesse na vaga')).toEqual([
+      ['Motivo da falta de interesse na vaga', 'Quantidade'],
+      ['Local de trabalho distante', 2],
+      ['Sem motivo informado', 1],
+      ['Total', 3],
+    ]);
+    expect(bloco(resumo.data, 'Motivo da desistência')).toEqual([
+      ['Motivo da desistência', 'Quantidade'], ['Horário da vaga', 1], ['Total', 1],
+    ]);
+  });
+
+  it('pessoas: os três entram, com o motivo (sem interesse) e os contatos (sem retorno) em colunas', () => {
+    expect(pessoas.data.map(valores)).toEqual([
+      CABECALHO_PESSOAS,
+      ['10/09/2026', 'Ana', 'ASG', 'ALDEOTA', 'Sem interesse na vaga', null, null, null, 'local de trabalho distante', null],
+      ['10/09/2026', 'Bia', 'ASG', 'ALDEOTA', 'Sem interesse na vaga', null, null, null, 'Local de trabalho distante', null],
+      ['10/09/2026', 'Caio', 'ASG', 'ALDEOTA', 'Sem interesse na vaga', null, null, null, 'Sem motivo informado', null],
+      ['10/09/2026', 'Davi', 'ASG', 'ALDEOTA', 'Sem retorno', null, null, null, null, 'WhatsApp, Ligação'],
+      ['10/09/2026', 'Edu', 'ASG', 'ALDEOTA', 'Sem retorno', null, null, null, null, 'Nenhum marcado'],
+      ['10/09/2026', 'Fabi', 'ASG', 'ALDEOTA', 'Trabalhando atualmente', null, null, null, null, null],
+      ['10/09/2026', 'Gil', 'ASG', 'ALDEOTA', 'Desistiu', null, 'Horário da vaga', null, null, null],
+    ]);
+    expect(pessoasNoExcel([resumo, pessoas])).toBe(7);
+  });
+
+  it('só String e Number nas células (o write-excel-file não aceita outro tipo)', () => {
+    for (const aba of [resumo, pessoas]) for (const l of aba.data) for (const c of l) expect([String, Number]).toContain(c.type);
   });
 });

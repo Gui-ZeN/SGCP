@@ -118,6 +118,7 @@ async function seed() {
     await setDoc(doc(db, "sedes", "sUni"), { nome: "PE", regiao: "Universidade" });
     // sede legada sem o campo `regiao`: a regra nao pode ESTOURAR por causa disso
     await setDoc(doc(db, "sedes", "sLegada"), { nome: "ANTIGA" });
+    await seedRelato(db);
     await setDoc(doc(db, "logs", "l1"), { timestamp: "t", usuario: "x", acao: "CRIOU", modulo: "Vagas", detalhes: "d", escopo: "colegio" });
     await setDoc(doc(db, "logs", "lUni"), { timestamp: "t", usuario: "x", acao: "EXCLUIU", modulo: "Entrevistas", detalhes: "desligado da Uni", escopo: "universidade" });
     await setDoc(doc(db, "logs", "lLegado"), { timestamp: "t", usuario: "x", acao: "CRIOU", modulo: "Vagas", detalhes: "d" });
@@ -1379,3 +1380,92 @@ test("uso: lote com data forjada (amanhã ou de 10 dias atrás) é recusado", as
   await assertFails(setDoc(doc(db, "uso", "uFut"), loteUso(ANALISTA_EMAIL, { de: Date.now() + DIA, ate: Date.now() + DIA + 1000 })));
   await assertFails(setDoc(doc(db, "uso", "uPas"), loteUso(ANALISTA_EMAIL, { de: Date.now() - 10 * DIA, ate: Date.now() - 10 * DIA + 1000 })));
 });
+
+// ---------------------------------------------------------------------------
+//  RELATO ACUMULADO (07/12/2026) — casos de ataque do agente seguranca
+// ---------------------------------------------------------------------------
+// seed (dentro de seed(), com as regras desligadas):
+async function seedRelato(db) {
+  const rel = (escopo, mes) => ({ escopo, mes, versaoRegra: 1, seladoAte: `${mes}-06`, geradoEm: Timestamp.now(),
+    dias: { "05": { "pessoa@empresa.com": [1, 0, 2, 0, 1, 0] } } });
+  await setDoc(doc(db, "relatoAcumulado", "colegio_2026-12"), rel("colegio", "2026-12"));
+  await setDoc(doc(db, "relatoAcumulado", "universidade_2026-12"), rel("universidade", "2026-12"));
+  // Defeito do servidor: id diz uma unidade, o campo diz outra. Regra exige as duas.
+  await setDoc(doc(db, "relatoAcumulado", "colegio_2026-11"), rel("universidade", "2026-11"));
+  // Sem escopo (não deve existir; se existir, só o Admin).
+  await setDoc(doc(db, "relatoAcumulado", "colegio_2026-10"), { mes: "2026-10", dias: {} });
+}
+const RA = "relatoAcumulado";
+const relatoValido = { escopo: "colegio", mes: "2026-12", versaoRegra: 1, seladoAte: "2026-12-06", geradoEm: Timestamp.now(), dias: {} };
+
+// --- tem que passar ---
+test("relatoAcumulado: Admin lê o da Universidade e o do Colégio por id", async () => {
+  await assertSucceeds(getDoc(doc(ctx.user(ADMIN_EMAIL), RA, "colegio_2026-12")));
+  await assertSucceeds(getDoc(doc(ctx.user(ADMIN_EMAIL), RA, "universidade_2026-12")));
+});
+test("relatoAcumulado: Coordenador sem `unidade` (= Colégio) lê colegio_AAAA-MM", () =>
+  assertSucceeds(getDoc(doc(ctx.user(COORDENADOR_EMAIL), RA, "colegio_2026-12"))));
+test("relatoAcumulado: Coordenador da Universidade lê universidade_AAAA-MM", () =>
+  assertSucceeds(getDoc(doc(ctx.user(COORD_UNI_EMAIL), RA, "universidade_2026-12"))));
+test("relatoAcumulado: mês ainda não gerado (doc inexistente) da própria unidade NÃO dá permission-denied", async () => {
+  const s = await assertSucceeds(getDoc(doc(ctx.user(COORDENADOR_EMAIL), RA, "colegio_2027-01")));
+  if (s.exists()) throw new Error("não devia existir");
+});
+test("relatoAcumulado: Admin lê o doc legado sem escopo", () =>
+  assertSucceeds(getDoc(doc(ctx.user(ADMIN_EMAIL), RA, "colegio_2026-10"))));
+
+// --- tem que bloquear: leitura ---
+test("relatoAcumulado: Analista NÃO lê (nem o da própria unidade)", () =>
+  assertFails(getDoc(doc(ctx.user(ANALISTA_EMAIL), RA, "colegio_2026-12"))));
+test("relatoAcumulado: Visualizador NÃO lê", () =>
+  assertFails(getDoc(doc(ctx.user(VIEWER_EMAIL), RA, "colegio_2026-12"))));
+test("relatoAcumulado: conta Google verificada sem cadastro NÃO lê", () =>
+  assertFails(getDoc(doc(ctx.user(STRANGER_EMAIL), RA, "colegio_2026-12"))));
+test("relatoAcumulado: sem login NÃO lê", () =>
+  assertFails(getDoc(doc(ctx.unauth(), RA, "colegio_2026-12"))));
+test("relatoAcumulado: Admin com e-mail NÃO verificado NÃO lê", () =>
+  assertFails(getDoc(doc(ctx.unverified(ADMIN_EMAIL), RA, "colegio_2026-12"))));
+test("relatoAcumulado: Coordenador do Colégio NÃO lê o da Universidade (nem inexistente)", async () => {
+  await assertFails(getDoc(doc(ctx.user(COORDENADOR_EMAIL), RA, "universidade_2026-12")));
+  await assertFails(getDoc(doc(ctx.user(COORDENADOR_EMAIL), RA, "universidade_2027-01")));
+});
+test("relatoAcumulado: Coordenador da Universidade NÃO lê o do Colégio", () =>
+  assertFails(getDoc(doc(ctx.user(COORD_UNI_EMAIL), RA, "colegio_2026-12"))));
+test("relatoAcumulado: id e campo divergentes (defeito do servidor) — nenhum Coordenador lê", async () => {
+  await assertFails(getDoc(doc(ctx.user(COORDENADOR_EMAIL), RA, "colegio_2026-11")));
+  await assertFails(getDoc(doc(ctx.user(COORD_UNI_EMAIL), RA, "colegio_2026-11")));
+});
+test("relatoAcumulado: doc sem escopo — Coordenador NÃO lê", () =>
+  assertFails(getDoc(doc(ctx.user(COORDENADOR_EMAIL), RA, "colegio_2026-10"))));
+test("relatoAcumulado: variantes de id (maiúscula, sem _, prefixo parecido) NÃO passam", async () => {
+  const db = ctx.user(COORDENADOR_EMAIL);
+  for (const id of ["colegio_2026-13", "colegio_2026-12x", "colegio_x", "Colegio_2026-12", "colegio", "colegiox_2026-12", "universidade_colegio_2026-12", "_colegio_2026-12"])
+    await assertFails(getDoc(doc(db, RA, id)));
+});
+
+// --- tem que bloquear: consulta (a tela lê por id) ---
+test("relatoAcumulado: Coordenador NÃO lista a coleção inteira", () =>
+  assertFails(getDocs(collection(ctx.user(COORDENADOR_EMAIL), RA))));
+test("relatoAcumulado: Coordenador NÃO lista nem filtrando pela própria unidade (só get por id)", () =>
+  assertFails(getDocs(query(collection(ctx.user(COORDENADOR_EMAIL), RA), where("escopo", "==", "colegio")))));
+test("relatoAcumulado: Analista NÃO lista", () =>
+  assertFails(getDocs(collection(ctx.user(ANALISTA_EMAIL), RA))));
+
+// --- tem que bloquear: escrita (só a conta de serviço, que não passa pelas Rules) ---
+test("relatoAcumulado: Admin NÃO cria, NÃO altera, NÃO apaga", async () => {
+  const db = ctx.user(ADMIN_EMAIL);
+  await assertFails(setDoc(doc(db, RA, "colegio_2026-09"), { ...relatoValido, mes: "2026-09" }));
+  await assertFails(setDoc(doc(db, RA, "colegio_2026-12"), relatoValido));
+  await assertFails(updateDoc(doc(db, RA, "colegio_2026-12"), { "dias.05": {} }));
+  await assertFails(deleteDoc(doc(db, RA, "colegio_2026-12")));
+});
+test("relatoAcumulado: Coordenador NÃO grava na própria unidade (inflar a equipe)", async () => {
+  const db = ctx.user(COORDENADOR_EMAIL);
+  await assertFails(updateDoc(doc(db, RA, "colegio_2026-12"), { seladoAte: "2026-12-31" }));
+  await assertFails(setDoc(doc(db, RA, "colegio_2027-01"), { ...relatoValido, mes: "2027-01" }));
+  await assertFails(deleteDoc(doc(db, RA, "colegio_2026-12")));
+});
+test("relatoAcumulado: Analista NÃO grava os próprios números", () =>
+  assertFails(setDoc(doc(ctx.user(ANALISTA_EMAIL), RA, "colegio_2026-12"), relatoValido)));
+test("relatoAcumulado: sem login NÃO grava", () =>
+  assertFails(setDoc(doc(ctx.unauth(), RA, "colegio_2026-12"), relatoValido)));

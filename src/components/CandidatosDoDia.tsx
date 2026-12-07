@@ -9,7 +9,7 @@
 import React, { useMemo, useState } from 'react';
 import type { Candidato, Selecao } from '../types';
 import {
-  RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, MOTIVOS_NAO_CONTRATACAO, numerosDoDia, naoContratadoDeFato,
+  RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, MOTIVOS_NAO_CONTRATACAO, MEIOS_DE_CONTATO, numerosDoDia, naoContratadoDeFato, temMotivo,
   type ResultadoCandidato, type Contratacao,
 } from '../utils/candidatos';
 import { X, Trash2, UserPlus } from 'lucide-react';
@@ -17,7 +17,7 @@ import { ListaDeNomes, nomesPreenchidos } from './ui/ListaDeNomes';
 import { SeloBanco } from './banco/SeloBanco';
 import { BotaoNaoChamar } from './banco/BotaoNaoChamar';
 
-export type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>;
+export type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos'>;
 
 interface Props {
   selecao: Selecao;
@@ -34,17 +34,61 @@ const campo = 'w-full min-w-0 text-xs px-2 py-1.5 border border-slate-200 rounde
 /**
  * O candidato inteiro com um campo trocado — é o que se grava. Campos
  * opcionais vão como '' e não undefined: undefined some da gravação e o valor
- * antigo fica. Motivo só existe para quem desistiu; o da não contratação,
- * para quem está "Não contratado".
+ * antigo fica. Motivo só existe para quem desistiu ou ficou "Sem interesse na
+ * vaga"; o da não contratação, para quem está "Não contratado"; os contatos
+ * tentados, para quem ficou "Sem retorno".
  */
 export function comMudanca(c: Candidato, mudanca: Partial<Dados>): Dados {
   const d: Dados = {
     nome: c.nome, resultado: c.resultado, contratado: c.contratado || '',
-    motivo: c.motivo || '', motivoNaoContratado: c.motivoNaoContratado || '', observacao: c.observacao || '', ...mudanca,
+    motivo: c.motivo || '', motivoNaoContratado: c.motivoNaoContratado || '', observacao: c.observacao || '',
+    contatos: c.contatos || [], ...mudanca,
   };
-  if (d.resultado !== 'desistiu') d.motivo = '';
+  if (!temMotivo(d.resultado)) d.motivo = '';
   if (!naoContratadoDeFato(d)) d.motivoNaoContratado = '';
+  if (d.resultado !== 'sem_retorno') d.contatos = [];
   return d;
+}
+
+export { temMotivo };
+
+/** Rótulo acessível do select de motivo — só o nome, como os demais. */
+export const rotuloDoMotivo = (c: Pick<Candidato, 'resultado' | 'nome'>) =>
+  c.resultado === 'sem_interesse' ? `Motivo da falta de interesse de ${c.nome}` : `Motivo da desistência de ${c.nome}`;
+
+/**
+ * Os meios de contato tentados com quem ficou "Sem retorno" (07/12/2026), na
+ * célula que já existe — coluna nova faria a tabela rolar de lado. Não mexe
+ * na observação: reescrevê-la apagaria o que o RH digitou.
+ *
+ * ⚠️ Estado local por cima do gravado: a gravação lê a lista antes de gravar
+ * (App › salvarCandidatoAgora), e o 2º clique logo depois partia da lista
+ * velha e desmarcava o 1º.
+ */
+export function ContatosTentados({ c, disabled, className = '', onChange }: {
+  c: Candidato; disabled?: boolean; className?: string; onChange: (contatos: string[]) => void;
+}) {
+  const gravados = c.contatos || [];
+  const chave = gravados.join('|');
+  const [local, setLocal] = useState({ de: chave, v: gravados });
+  if (c.resultado !== 'sem_retorno') return null;
+  const marcados = local.de === chave ? local.v : gravados;
+  const trocar = (m: string, sim: boolean) => {
+    const v = MEIOS_DE_CONTATO.filter(x => (x === m ? sim : marcados.includes(x)));
+    setLocal({ de: chave, v });
+    onChange(v);
+  };
+  return (
+    <div role="group" aria-label={`Contatos tentados com ${c.nome}`} className={`flex flex-wrap gap-x-2.5 ${className}`}>
+      {MEIOS_DE_CONTATO.map(m => (
+        <label key={m} className={`inline-flex items-center gap-1 min-h-6 text-xs font-medium text-slate-700 ${disabled ? '' : 'cursor-pointer'}`}>
+          <input type="checkbox" className="w-4 h-4 shrink-0" style={{ accentColor: 'var(--tinta)' }} disabled={disabled}
+            checked={marcados.includes(m)} onChange={e => trocar(m, e.target.checked)} />
+          {m}
+        </label>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -145,7 +189,7 @@ export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar
               <tr className="text-left text-[12px] font-bold text-slate-500 border-b border-slate-200">
                 <th scope="col" className="py-2 pr-2 font-bold">Nome</th>
                 <th scope="col" className="py-2 px-2 font-bold w-44">Resultado</th>
-                <th scope="col" className="py-2 px-2 font-bold w-48">Desistência</th>
+                <th scope="col" className="py-2 px-2 font-bold w-48">Motivo / contato</th>
                 <th scope="col" className="py-2 px-2 font-bold w-36">Contratação</th>
                 <th scope="col" className="py-2 px-2 font-bold">Observação</th>
                 <th scope="col" className="py-2 pl-2 w-8"><span className="sr-only">Remover</span></th>
@@ -161,9 +205,11 @@ export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar
                       {RESULTADOS.map(r => <option key={r.id} value={r.id}>{r.rotulo}</option>)}
                     </select>
                   </td>
-                  <td className="py-1.5 px-2" data-rotulo="Desistência">
-                    {c.resultado === 'desistiu' ? (
-                      <select aria-label={`Motivo da desistência de ${c.nome}`} className={campo} value={c.motivo || ''}
+                  <td className="py-1.5 px-2" data-rotulo="Motivo / contato">
+                    {c.resultado === 'sem_retorno' ? (
+                      <ContatosTentados c={c} onChange={v => salvar(c, { contatos: v })} />
+                    ) : temMotivo(c.resultado) ? (
+                      <select aria-label={rotuloDoMotivo(c)} className={campo} value={c.motivo || ''}
                         onChange={e => salvar(c, { motivo: e.target.value })}>
                         <option value="">Sem motivo informado</option>
                         {MOTIVOS_DESISTENCIA.map(m => <option key={m} value={m}>{m}</option>)}

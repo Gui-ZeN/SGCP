@@ -4,7 +4,7 @@ import type { Candidato, Selecao, Vaga } from '../../types';
 import { Modal } from '../ui/Modal';
 import { ListaDeNomes, nomesPreenchidos } from '../ui/ListaDeNomes';
 import { SeloBanco } from '../banco/SeloBanco';
-import { RESULTADOS } from '../../utils/candidatos';
+import { RESULTADOS, naoCompareceu, resultadoAoNaoVir } from '../../utils/candidatos';
 import { ehRealizada, type FunilEfetivo } from '../../utils/selecao';
 import { formatDateBR, dataISOLocal } from '../../utils/date';
 import { listaParaDocumentacao, listaParaTestes, veio, type CandidatoNaVaga } from '../../utils/funilCandidatos';
@@ -232,7 +232,7 @@ function PassoCandidatos(p: Props) {
     );
   }
 
-  const resultadosTeste = RESULTADOS.filter(r => r.id !== 'convocado' && r.id !== 'ausente');
+  const resultadosTeste = RESULTADOS.filter(r => r.id !== 'convocado' && !naoCompareceu(r.id));
   return (
     <div className="space-y-4">
       {pulando && <Aviso>Pulando os testes: aparecem todos que vieram à entrevista e continuam no processo.</Aviso>}
@@ -260,8 +260,10 @@ function PassoCandidatos(p: Props) {
                       <div className="seg" role="group" aria-label={`${c.nome} veio?`}>
                         <button type="button" aria-pressed={veio({ resultado: r })}
                           onClick={() => setResultado(x => ({ ...x, [c.id]: veio({ resultado: c.resultado }) ? c.resultado : 'compareceu' }))}>Veio</button>
-                        <button type="button" aria-pressed={r === 'ausente'}
-                          onClick={() => { setResultado(x => ({ ...x, [c.id]: 'ausente' })); setSegue(x => ({ ...x, [c.id]: false })); }}>Não veio</button>
+                        <button type="button" aria-pressed={naoCompareceu(r)}
+                          // Já está num "não veio" (Sem retorno, Trabalhando…)? Confirmar mantém —
+                          // trocar por "Ausente" apagava o resultado específico (auditoria de 07/12/2026).
+                          onClick={() => { setResultado(x => ({ ...x, [c.id]: resultadoAoNaoVir(c.resultado) })); setSegue(x => ({ ...x, [c.id]: false })); }}>Não veio</button>
                       </div>
                     ) : (
                       <select className="campo" value={r} onChange={e => setResultado(x => ({ ...x, [c.id]: e.target.value as Candidato['resultado'] }))} aria-label={`Resultado do teste de ${c.nome}`}>

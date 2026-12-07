@@ -4,7 +4,7 @@ import type { Sede } from '../hooks/useMetadata';
 import type { Atividade } from '../hooks/useAtividades';
 import type { Candidato } from '../types';
 import { CandidatosDoDia } from './CandidatosDoDia';
-import { relatoPorPessoa, TAREFAS_PADRAO, totalContado, type EntradaLog, type Diario, type Tarefa } from '../utils/resumoDia';
+import { relatoPorPessoa, TAREFAS_PADRAO, totalContado, type EntradaLog, type Diario, type Tarefa, type ResumoAcumulado } from '../utils/resumoDia';
 import { siglaCanonica } from '../utils/unidade';
 import { montarAgendaDoDia } from '../utils/agenda';
 import { FiltroMultiplo } from './ui/FiltroMultiplo';
@@ -19,7 +19,7 @@ import {
 } from '../utils/selecao';
 import {
   Users, ChevronLeft, ChevronRight, ChevronDown, PlusCircle, CalendarClock, AlertTriangle, Trash2, Pencil,
-  Minus, Plus, Lock,
+  Minus, Plus, Lock, Loader2,
 } from 'lucide-react';
 
 /**
@@ -62,8 +62,16 @@ interface SelecoesSectionProps {
    * recortado pela região do Coordenador. Ausente = o bloco não aparece.
    */
   logs?: EntradaLog[];
-  /** A leitura dos dias anteriores a hoje falhou: aviso no lugar do relato incompleto. */
+  /** A leitura do que o relato precisa falhou: aviso no lugar do relato incompleto. */
   erroLogs?: string | null;
+  /**
+   * O acumulado gravado (`relatoAcumulado`) e o DIA para o qual `logs` vale.
+   * Dia diferente do da tela = os logs do dia novo ainda não chegaram.
+   * Ausente = quem não lê o log (o bloco não aparece).
+   */
+  acumulado?: { dia: string; base?: ResumoAcumulado[] };
+  /** Avisa o App do dia exibido: ele busca o log e o acumulado desse dia. */
+  aoMudarDia?: (dia: string) => void;
   /** Para trocar o e-mail do log pelo nome de quem fez. */
   usuarios?: { email: string; nome?: string }[];
   /** "Meu dia" de todo mundo — as quatro contagens informadas à mão. */
@@ -125,7 +133,7 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
   const {
     criarSelecao, confirmarSelecao, sedes = [], sedePadrao = '', responsavelPadrao = '',
     atividades = [], adicionarAtividade, atualizarAtividade, removerAtividade, confirmAction,
-    logs, erroLogs, usuarios = [], diarios = [], salvarMeuDia, emailAtual = '', meuLog = [],
+    logs, erroLogs, acumulado, aoMudarDia, usuarios = [], diarios = [], salvarMeuDia, emailAtual = '', meuLog = [],
     tarefas = TAREFAS_PADRAO, criarTarefa, ajustarTarefa, apagarTarefa,
     candidatos, salvarCandidato, registrarCandidatos, removerCandidato, garantirCandidatos, foco, excluirSelecao,
     ...fontes
@@ -154,6 +162,7 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
 
   const dia = formatDateBR(diaISO);
   const hoje = formatDateBR(hojeISO);
+  React.useEffect(() => { aoMudarDia?.(dia); }, [dia]);
 
   /**
    * Filtro de sede. O escopo por UNIDADE (Colégio × Universidade) já vem
@@ -259,14 +268,16 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
    * diferentes sobre o mesmo dia.
    */
   const pessoasDoDia = useMemo(() => {
-    if (!logs) return null;
+    // Logs de outro dia (o da tela acabou de mudar): espera os deste.
+    if (!logs || (acumulado && acumulado.dia !== dia)) return null;
     const nomes = new Map(
       usuarios
         .filter(u => u.email && u.nome)
         .map(u => [u.email.trim().toLowerCase(), (u.nome || '').trim()] as [string, string])
     );
-    return relatoPorPessoa(logs, diarios, dia, nomes, tarefas);
-  }, [logs, usuarios, diarios, dia]);
+    return relatoPorPessoa(logs, diarios, dia, nomes, tarefas, acumulado?.base);
+  }, [logs, acumulado, usuarios, diarios, dia]);
+  const carregandoRelato = !!acumulado && !erroLogs && !pessoasDoDia;
 
   // ── "Meu dia" ───────────────────────────────────────────────────────────────
   // Poucos números e pronto: foi o combinado com a direção ("não queria que o
@@ -785,6 +796,12 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-xs font-bold text-amber-800">{erroLogs}</p>
         </div>
+      )}
+      {carregandoRelato && (
+        <p role="status" className="text-xs text-slate-500 font-medium flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />
+          Carregando o relato da equipe…
+        </p>
       )}
       {pessoasDoDia && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">

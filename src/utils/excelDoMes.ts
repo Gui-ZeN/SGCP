@@ -3,7 +3,8 @@
  * 03/12/2026), ao lado do PDF do Relatório mensal. Duas abas:
  *  - Resumo do mês: contratados, não contratados e desistências por sede e por
  *    cargo, e os motivos de cada um;
- *  - Pessoas: uma linha por candidato não contratado ou desistente.
+ *  - Pessoas: uma linha por candidato não contratado, desistente, sem
+ *    interesse na vaga, sem retorno ou trabalhando atualmente (07/12/2026).
  * Puro (só monta as linhas), para ser testado; quem baixa é
  * utils/xlsxExporter.ts › exportarAbas.
  *
@@ -19,7 +20,7 @@ import type { Candidato, Selecao } from '../types';
 import { doMes, grafiaDoMotivo } from './relatorioMensal';
 import { ehRealizada } from './selecao';
 import { motivosDesistencia } from './indicadores';
-import { MOTIVOS_NAO_CONTRATACAO, CONTRATACOES, rotuloDoResultado, naoContratadoDeFato } from './candidatos';
+import { MOTIVOS_NAO_CONTRATACAO, MOTIVOS_DESISTENCIA, CONTRATACOES, rotuloDoResultado, naoContratadoDeFato, type ResultadoCandidato } from './candidatos';
 import { normalizeKey } from '../lib/spreadsheetImport';
 import { MESES_LONGOS } from './filtroIndicadores';
 
@@ -55,6 +56,9 @@ export const pessoasNoExcel = (abas: Aba[]): number => {
 };
 
 const GRAFIA_NAO_CONTRATACAO = new Map(MOTIVOS_NAO_CONTRATACAO.map(m => [normalizeKey(m), m]));
+const GRAFIA_DESISTENCIA = new Map(MOTIVOS_DESISTENCIA.map(m => [normalizeKey(m), m]));
+/** Não vieram por um destes (07/12/2026): entram na aba Pessoas e têm contagem própria no Resumo. */
+const SEM_VIR: ResultadoCandidato[] = ['sem_interesse', 'sem_retorno', 'trabalhando'];
 // Sem contratação lançada: célula vazia, não o "—" do select.
 const rotuloContratacao = (c?: string) => (c ? CONTRATACOES.find(o => o.id === c)?.rotulo || c : '');
 const ordemBR = (d: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec((d || '').trim()); return m ? Number(m[3] + m[2] + m[1]) : 0; };
@@ -114,20 +118,30 @@ export function excelDoMes(e: {
     ];
   };
 
-  const contaNao = new Map<string, { name: string; total: number }>();
-  for (const c of naoContratados) {
-    const m = (c.motivoNaoContratado || '').trim();
-    if (!m) continue;
-    const k = normalizeKey(m);
-    const x = contaNao.get(k) || { name: GRAFIA_NAO_CONTRATACAO.get(k) || m, total: 0 };
-    x.total++;
-    contaNao.set(k, x);
-  }
-  const motivosNao = [...contaNao.values()].sort((a, b) => b.total - a.total || porNome(a.name, b.name));
+  // Motivos contados na lista de nomes, na grafia da lista (chave normalizada).
+  const contarMotivos = (lista: Candidato[], motivo: (c: Candidato) => string | undefined, grafia: Map<string, string>) => {
+    const conta = new Map<string, { name: string; total: number }>();
+    for (const c of lista) {
+      const m = (motivo(c) || '').trim();
+      if (!m) continue;
+      const k = normalizeKey(m);
+      const x = conta.get(k) || { name: grafia.get(k) || m, total: 0 };
+      x.total++;
+      conta.set(k, x);
+    }
+    return [...conta.values()].sort((a, b) => b.total - a.total || porNome(a.name, b.name));
+  };
+  const motivosNao = contarMotivos(naoContratados, c => c.motivoNaoContratado, GRAFIA_NAO_CONTRATACAO);
   const semMotivoNao = naoContratados.length - motivosNao.reduce((t, m) => t + m.total, 0);
   const motivosDes = motivosDesistencia(realizadas).map(m => ({ ...m, name: grafiaDoMotivo(m.name) }));
   const desistencias = realizadas.reduce((t, s) => t + (Number(s.desistiram) || 0), 0);
   const semMotivoDes = Math.max(0, desistencias - motivosDes.reduce((t, m) => t + m.total, 0));
+  // Sem interesse: da lista de nomes, como o não contratado — o mapa da seleção
+  // (`motivosSemInteresse`) não existe nos dias de antes de 07/12/2026.
+  const semInteresse = doRecorte.filter(c => c.resultado === 'sem_interesse');
+  const motivosSemInt = contarMotivos(semInteresse, c => c.motivo, GRAFIA_DESISTENCIA);
+  const semMotivoSemInt = semInteresse.length - motivosSemInt.reduce((t, m) => t + m.total, 0);
+  const naoVieram = SEM_VIR.map(r => ({ name: rotuloDoResultado(r), total: doRecorte.filter(c => c.resultado === r).length }));
 
   const mesLongo = MESES_LONGOS[e.mes - 1] || '';
   const vazio: Celula[] = [];
@@ -143,11 +157,18 @@ export function excelDoMes(e: {
     ...motivos('Motivo da não contratação', motivosNao, semMotivoNao),
     vazio,
     ...motivos('Motivo da desistência', motivosDes, semMotivoDes),
+    vazio,
+    // Contam como não compareceu nos números da seleção (07/12/2026).
+    cab(['Não veio (conta como ausente)', 'Quantidade']),
+    ...naoVieram.map(m => [txt(m.name), num(m.total)]),
+    [txt('Total', true), num(naoVieram.reduce((t, m) => t + m.total, 0), true)],
+    vazio,
+    ...motivos('Motivo da falta de interesse na vaga', motivosSemInt, semMotivoSemInt),
   ];
 
   // ── Pessoas ──
   const pessoas = doRecorte
-    .filter(c => c.contratado === 'nao' || c.resultado === 'desistiu')
+    .filter(c => c.contratado === 'nao' || c.resultado === 'desistiu' || SEM_VIR.includes(c.resultado))
     .map(c => ({ c, s: porId.get(c.selecaoId)! }))
     .sort((a, b) => ordemBR(a.s.data) - ordemBR(b.s.data) || porNome(a.s.cargo || '', b.s.cargo || '') || porNome(a.c.nome, b.c.nome));
   const linhasPessoas: Celula[][] = pessoas.map(({ c, s }) => [
@@ -155,16 +176,18 @@ export function excelDoMes(e: {
     txt(rotuloDoResultado(c.resultado)), txt(rotuloContratacao(c.contratado)),
     txt(c.resultado === 'desistiu' ? (c.motivo || '').trim() || 'Sem motivo informado' : ''),
     txt(naoContratadoDeFato(c) ? (c.motivoNaoContratado || '').trim() || 'Sem motivo informado' : ''),
+    txt(c.resultado === 'sem_interesse' ? (c.motivo || '').trim() || 'Sem motivo informado' : ''),
+    txt(c.resultado === 'sem_retorno' ? (c.contatos || []).join(', ') || 'Nenhum marcado' : ''),
   ]);
 
   return [
     { sheet: 'Resumo do mês', columns: [{ width: 44 }, { width: 12 }, { width: 14 }, { width: 16 }, { width: 14 }], data: resumo },
     {
       sheet: 'Pessoas', stickyRowsCount: 1,
-      columns: [{ width: 12 }, { width: 34 }, { width: 28 }, { width: 20 }, { width: 22 }, { width: 16 }, { width: 40 }, { width: 40 }],
+      columns: [{ width: 12 }, { width: 34 }, { width: 28 }, { width: 20 }, { width: 22 }, { width: 16 }, { width: 40 }, { width: 40 }, { width: 40 }, { width: 28 }],
       data: [
-        cab(['Data', 'Nome', 'Cargo', 'Sede', 'Resultado', 'Contratação', 'Motivo da desistência', 'Motivo da não contratação']),
-        ...(linhasPessoas.length ? linhasPessoas : [[txt('Nenhum candidato não contratado ou desistente neste mês.')]]),
+        cab(['Data', 'Nome', 'Cargo', 'Sede', 'Resultado', 'Contratação', 'Motivo da desistência', 'Motivo da não contratação', 'Motivo da falta de interesse', 'Contatos tentados (sem retorno)']),
+        ...(linhasPessoas.length ? linhasPessoas : [[txt('Nenhum candidato não contratado, desistente, sem interesse, sem retorno ou trabalhando neste mês.')]]),
       ],
     },
   ];

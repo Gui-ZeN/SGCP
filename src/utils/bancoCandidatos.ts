@@ -19,6 +19,7 @@
  */
 import type { Candidato, Selecao } from '../types';
 import { normalizarNome } from './catalogo';
+import { naoCompareceu } from './candidatos';
 
 /** Só os dígitos, sem o 55 do país nem o 0 antes do DDD; vazio se não parece telefone (10 ou 11 dígitos com DDD). */
 export function normalizarTelefone(valor?: string): string {
@@ -144,7 +145,7 @@ export function agruparPessoas(candidatos: Candidato[], selecoes: Selecao[]): Pe
     p.nome = p.convocacoes[0].candidato.nome;
     p.vezes = p.convocacoes.length;
     p.faltas = p.convocacoes.filter(x => x.candidato.resultado === 'ausente').length;
-    p.vieram = p.convocacoes.filter(x => !['ausente', 'convocado'].includes(x.candidato.resultado)).length;
+    p.vieram = p.convocacoes.filter(x => x.candidato.resultado !== 'convocado' && !naoCompareceu(x.candidato.resultado)).length;
     p.contratada = p.convocacoes.some(x => x.candidato.contratado === 'sim');
     p.noBanco = p.convocacoes.some(x => x.candidato.contratado === 'banco');
   }

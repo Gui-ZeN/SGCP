@@ -42,6 +42,15 @@ describe('agruparPessoas', () => {
     expect(p.convocacoes[0].candidato.data).toBe('20/05/2026');
   });
 
+  it('sem interesse / sem retorno / trabalhando: não "veio", e também não é falta (falta é só Ausente)', () => {
+    const [p] = agruparPessoas([
+      cand('Rui Lima', 's1', '10/01/2026', 'sem_retorno'),
+      cand('Rui Lima', 's2', '15/03/2026', 'trabalhando'),
+      cand('Rui Lima', 's3', '20/05/2026', 'sem_interesse'),
+    ], SELECOES);
+    expect(p).toMatchObject({ vezes: 3, vieram: 0, faltas: 0 });
+  });
+
   it('homônimos com telefones diferentes são duas pessoas', () => {
     const pessoas = agruparPessoas([
       cand('Maria Silva', 's1', '10/01/2026', 'ausente', { telefone: '85999990001' }),

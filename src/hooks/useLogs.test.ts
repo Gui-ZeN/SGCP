@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  faixaQueFalta, inicioDoDiaEmFortaleza, juntarLogs, abrirLogs, esperaDoPassado, aposOPassado, logsParaRelato,
+  faixaQueFalta, inicioDoDiaEmFortaleza, juntarLogs, abrirLogs, lerPassadoDosLogs, esperaDoPassado, aposOPassado, logsParaRelato,
   MSG_ERRO_PASSADO, type SystemLog,
 } from './useLogs';
 
@@ -58,7 +58,7 @@ describe('juntarLogs', () => {
   });
 });
 
-describe('abrirLogs', () => {
+describe('abrirLogs + lerPassadoDosLogs', () => {
   const CORTE = '2026-10-19T13:00:00.000Z';
   const HOJE = '2026-12-03T03:00:00.000Z';
   const snap = (...ls: SystemLog[]) => ({ forEach: (f: any) => ls.forEach(({ id, ...d }) => f({ id, data: () => d })) });
@@ -76,15 +76,21 @@ describe('abrirLogs', () => {
     };
     return fs;
   }
-  const cbs = () => ({ aoHoje: vi.fn(), aoPassado: vi.fn(), aoErro: vi.fn(), aoErroPassado: vi.fn() });
+  const cbsHoje = () => ({ aoHoje: vi.fn(), aoErro: vi.fn() });
+  const cbsPassado = () => ({ aoPassado: vi.fn(), aoErroPassado: vi.fn() });
   const esvaziar = () => new Promise(r => setTimeout(r, 0));
 
+  it('a escuta do dia NÃO lê o passado (07/12/2026: o Resumo com acumulado não precisa dos 45 dias)', () => {
+    const fs = fakeFs();
+    abrirLogs(fs, { leitura: 'colegio', inicioHoje: HOJE }, cbsHoje());
+    expect(fs.getDocs).not.toHaveBeenCalled();
+  });
+
   it('passado falha duas vezes: erro sinalizado, nunca "pronto com só o dia"', async () => {
-    const fs = fakeFs(); const c = cbs();
+    const fs = fakeFs(); const c = cbsPassado();
     fs.getDocs.mockRejectedValue(new Error('unavailable'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
-    fs.emitir(snap(log('h1', '2026-12-03T12:00:00Z')));
+    lerPassadoDosLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
     await esvaziar();
     expect(fs.getDocs).toHaveBeenCalledTimes(2); // uma 2ª tentativa
     expect(c.aoErroPassado).toHaveBeenCalledTimes(1);
@@ -93,17 +99,18 @@ describe('abrirLogs', () => {
   });
 
   it('passado falha uma vez e a 2ª tentativa entrega', async () => {
-    const fs = fakeFs(); const c = cbs();
+    const fs = fakeFs(); const c = cbsPassado();
     fs.getDocs.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(snap(log('p1', '2026-11-01T10:00:00Z')));
-    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    lerPassadoDosLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
     await esvaziar();
     expect(c.aoPassado).toHaveBeenCalledWith([expect.objectContaining({ id: 'p1' })]);
     expect(c.aoErroPassado).not.toHaveBeenCalled();
   });
 
   it('Coordenador: escuta com escopo == e timestamp >= início de hoje; um único getDocs para [corte, hoje)', async () => {
-    const fs = fakeFs(); const c = cbs();
-    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    const fs = fakeFs();
+    abrirLogs(fs, { leitura: 'colegio', inicioHoje: HOJE }, cbsHoje());
+    lerPassadoDosLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, cbsPassado());
     expect(fs.onSnapshot).toHaveBeenCalledTimes(1);
     expect(fs.onSnapshot.mock.calls[0][0]).toEqual({ col: 'logs', filtros: [['escopo', '==', 'colegio'], ['timestamp', '>=', HOJE]] });
     expect(fs.getDocs).toHaveBeenCalledTimes(1);
@@ -116,26 +123,28 @@ describe('abrirLogs', () => {
 
   it('Administrador: escuta e passado pelas duas unidades (índice escopo+timestamp)', () => {
     const fs = fakeFs();
-    abrirLogs(fs, { leitura: null, corte: CORTE, inicioHoje: HOJE }, cbs());
+    abrirLogs(fs, { leitura: null, inicioHoje: HOJE }, cbsHoje());
+    lerPassadoDosLogs(fs, { leitura: null, corte: CORTE, inicioHoje: HOJE }, cbsPassado());
     expect(fs.onSnapshot.mock.calls[0][0].filtros).toEqual([['escopo', 'in', ['colegio', 'universidade']], ['timestamp', '>=', HOJE]]);
     expect(fs.getDocs).toHaveBeenCalledTimes(1);
     expect(fs.getDocs.mock.calls[0][0].filtros).toEqual([['escopo', 'in', ['colegio', 'universidade']], ['timestamp', '>=', CORTE], ['timestamp', '<', HOJE]]);
   });
 
   it('entrega cada parte com id; fechar cancela a escuta e ignora o passado que chega depois', async () => {
-    const fs = fakeFs(snap(log('p1', '2026-11-01T10:00:00Z'))); const c = cbs();
-    const fechar = abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    const fs = fakeFs(snap(log('p1', '2026-11-01T10:00:00Z'))); const h = cbsHoje(); const p = cbsPassado();
+    const fecharHoje = abrirLogs(fs, { leitura: 'colegio', inicioHoje: HOJE }, h);
+    const fecharPassado = lerPassadoDosLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, p);
     fs.emitir(snap(log('h1', '2026-12-03T12:00:00Z')));
-    expect(c.aoHoje).toHaveBeenCalledWith([expect.objectContaining({ id: 'h1' })]);
-    fechar();
+    expect(h.aoHoje).toHaveBeenCalledWith([expect.objectContaining({ id: 'h1' })]);
+    fecharHoje(); fecharPassado();
     expect(fs.unsub).toHaveBeenCalledTimes(1);
     await Promise.resolve(); await Promise.resolve();
-    expect(c.aoPassado).not.toHaveBeenCalled();
+    expect(p.aoPassado).not.toHaveBeenCalled();
   });
 
   it('o passado chega quando a sessão segue aberta', async () => {
-    const fs = fakeFs(snap(log('p1', '2026-11-01T10:00:00Z'))); const c = cbs();
-    abrirLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
+    const fs = fakeFs(snap(log('p1', '2026-11-01T10:00:00Z'))); const c = cbsPassado();
+    lerPassadoDosLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE }, c);
     await Promise.resolve(); await Promise.resolve();
     expect(c.aoPassado).toHaveBeenCalledWith([expect.objectContaining({ id: 'p1' })]);
   });

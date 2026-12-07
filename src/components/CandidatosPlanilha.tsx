@@ -20,7 +20,7 @@ import type { Sede } from '../hooks/useMetadata';
 import { RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, type ResultadoCandidato, type Contratacao } from '../utils/candidatos';
 import { anoMes, siglaDaSede } from '../utils/filtroIndicadores';
 import { normalizarNome } from '../utils/catalogo';
-import { comMudanca, MotivoNaoContratado, type Dados } from './CandidatosDoDia';
+import { comMudanca, MotivoNaoContratado, ContatosTentados, temMotivo, rotuloDoMotivo, type Dados } from './CandidatosDoDia';
 import { ListaDeNomes, nomesPreenchidos } from './ui/ListaDeNomes';
 import { SeloBanco } from './banco/SeloBanco';
 import { separarTelefone } from '../utils/bancoCandidatos';
@@ -186,7 +186,7 @@ export const CandidatosPlanilha: React.FC<Props> = ({
               <tr className="border-b border-slate-200">
                 <th scope="col" className={th}>Nome</th>
                 {!umaSelecao && <th scope="col" className={th}>Seleção</th>}
-                <th scope="col" className={`${th} w-40`}>{soPedagogico ? 'Teste' : 'Teste / entrevista'}</th>
+                <th scope="col" className={`${th} w-44`}>{soPedagogico ? 'Teste' : 'Teste / entrevista'}</th>
                 {!soPedagogico && <th scope="col" className={`${th} w-32`}>Contratado</th>}
                 <th scope="col" className={th}>{soPedagogico ? 'Observações' : 'Desistência / observações'}</th>
                 {onRemover && <th scope="col" className={`${th} w-16`}><span className="sr-only">Não chamar / remover</span></th>}
@@ -244,9 +244,12 @@ export const CandidatosPlanilha: React.FC<Props> = ({
                     </td>
                   )}
                   <td className={`${td} px-1 py-0.5`} data-rotulo="Observações">
+                    {/* Um bloco só: no cartão (tela estreita) a célula é flex, e os contatos espremiam a observação. */}
+                    <div className="w-full min-w-0">
+                    <ContatosTentados c={c} disabled={!editavel} className="px-1" onChange={v => salvar(s, c, { contatos: v })} />
                     <div className="flex gap-1 w-full min-w-0">
-                      {c.resultado === 'desistiu' && (
-                        <select aria-label={`Motivo da desistência de ${c.nome}`} disabled={!editavel} className={`${celula} max-w-[170px]`} value={c.motivo || ''}
+                      {temMotivo(c.resultado) && (
+                        <select aria-label={rotuloDoMotivo(c)} disabled={!editavel} className={`${celula} max-w-[170px]`} value={c.motivo || ''}
                           onChange={e => salvar(s, c, { motivo: e.target.value })}>
                           <option value="">Motivo…</option>
                           {MOTIVOS_DESISTENCIA.map(m => <option key={m} value={m}>{m}</option>)}
@@ -258,6 +261,7 @@ export const CandidatosPlanilha: React.FC<Props> = ({
                       <textarea aria-label={`Observação sobre ${c.nome}`} disabled={!editavel} className={`${celula} min-w-0 campo-cresce`} rows={1} defaultValue={c.observacao || ''} maxLength={300}
                         ref={crescer} onInput={e => crescer(e.currentTarget)}
                         onBlur={e => { const v = e.target.value.trim(); if (v !== (c.observacao || '')) salvar(s, c, { observacao: v }); }} />
+                    </div>
                     </div>
                   </td>
                   {onRemover && (

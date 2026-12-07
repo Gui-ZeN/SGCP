@@ -10,6 +10,7 @@
  */
 import type { Candidato, Selecao } from '../types';
 import { selecoesDaVaga } from './selecao';
+import { naoCompareceu } from './candidatos';
 
 export interface CandidatoNaVaga extends Candidato {
   selecao: Selecao;
@@ -29,15 +30,15 @@ export function candidatosDaVaga(
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-/** Veio à seleção: tem resultado e não é ausente. */
-export const veio = (c: Pick<Candidato, 'resultado'>) => c.resultado !== 'convocado' && c.resultado !== 'ausente';
+/** Veio à seleção: tem resultado e não é ausente (nem sem interesse, sem retorno, trabalhando). */
+export const veio = (c: Pick<Candidato, 'resultado'>) => c.resultado !== 'convocado' && !naoCompareceu(c.resultado);
 
 /** Resultados que encerram a pessoa no processo. */
-const PARA = new Set(['ausente', 'desistiu', 'r_restricao', 'risco', 'fora_perfil']);
-export const saiuDoProcesso = (c: Pick<Candidato, 'resultado'>) => PARA.has(c.resultado);
+const PARA = new Set(['desistiu', 'r_restricao', 'risco', 'fora_perfil']);
+export const saiuDoProcesso = (c: Pick<Candidato, 'resultado'>) => PARA.has(c.resultado) || naoCompareceu(c.resultado);
 
 export function presenca(lista: Pick<Candidato, 'resultado'>[]) {
-  const ausentes = lista.filter(c => c.resultado === 'ausente').length;
+  const ausentes = lista.filter(c => naoCompareceu(c.resultado)).length;
   const semResultado = lista.filter(c => c.resultado === 'convocado').length;
   return { convocados: lista.length, compareceram: lista.length - ausentes - semResultado, ausentes, semResultado };
 }

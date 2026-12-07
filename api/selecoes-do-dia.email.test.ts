@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  montarEmailPessoa, relatoPorPessoa, emailsDaUniversidade,
+  montarEmailPessoa, relatoPorPessoa, emailsDaUniversidade, agregarDias, VERSAO_REGRA,
   type RelatoPessoa, type EntradaLog, type Diario, type Tarefa,
 } from './selecoes-do-dia';
 import { relatoPorPessoa as relatoDaTela } from '../src/utils/resumoDia';
@@ -160,6 +160,22 @@ describe('relato concorda com a tela', () => {
 
   it('o mesmo dado dá o mesmo relato nos dois lugares', () => {
     expect(relatoPorPessoa(log, diarios, DIA, nomes, tarefas)).toEqual(relatoDaTela(log, diarios, DIA, nomes, tarefas));
+  });
+
+  it('com o acumulado selado (relatoAcumulado), dá o mesmo nos dois lugares — e o mesmo que sem ele', () => {
+    // A tela vai somar o resumo até `seladoAte` e o log só depois dele; o
+    // e-mail segue com o ano. Os três têm de contar a mesma história.
+    const comEscopo = log.map(e => ({ ...e, escopo: 'colegio' }));
+    const base = ['2026-08', '2026-09'].map(mes => ({
+      escopo: 'colegio', mes, versaoRegra: VERSAO_REGRA, seladoAte: '2026-09-21',
+      dias: agregarDias(comEscopo, 'colegio', mes, `${mes}-01`, '2026-09-21'),
+    }));
+    expect(base[1].dias['05']).toEqual({ [A]: [1, 0, 0, 0, 0, 0] });
+    const soDoDia = comEscopo.filter(e => e.timestamp >= '2026-09-22T03:00:00.000Z');
+    const comBase = relatoPorPessoa(soDoDia, diarios, DIA, nomes, tarefas, base);
+    expect(comBase).toEqual(relatoDaTela(soDoDia, diarios, DIA, nomes, tarefas, base));
+    expect(comBase).toEqual(relatoPorPessoa(comEscopo, diarios, DIA, nomes, tarefas));
+    expect(comBase[0].acumulado.ano[0]).toBe('3 seleções conduzidas');
   });
 
   it('e o relato é o esperado, não só igual', () => {
