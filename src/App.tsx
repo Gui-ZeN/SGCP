@@ -1221,6 +1221,7 @@ export default function App() {
         try {
           const { apagadas } = await excluirLogin(u?.email || id);
           sobreLogin = ` Contas de login apagadas: ${apagadas}.`;
+          notify(`Usuário removido.${sobreLogin}`, 'success');
         } catch (e: any) {
           sobreLogin = ' O login NÃO foi apagado (falha ao falar com o servidor) — para repetir: cadastre o e-mail de novo e exclua outra vez.';
           notify(`Acesso removido, mas o login da pessoa não foi apagado (${e?.message || e}). Para tentar de novo: cadastre este e-mail outra vez e exclua de novo.`, 'warning');
