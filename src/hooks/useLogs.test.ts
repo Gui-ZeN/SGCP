@@ -121,6 +121,12 @@ describe('abrirLogs + lerPassadoDosLogs', () => {
     expect(fs.getDocs).toHaveBeenCalledTimes(1);
   });
 
+  it('histórico de vaga (modulo Vagas): o passado filtra o módulo no banco, não só na tela', () => {
+    const fs = fakeFs();
+    lerPassadoDosLogs(fs, { leitura: 'colegio', corte: CORTE, inicioHoje: HOJE, modulo: 'Vagas' }, cbsPassado());
+    expect(fs.getDocs.mock.calls[0][0]).toEqual({ col: 'logs', filtros: [['escopo', '==', 'colegio'], ['modulo', '==', 'Vagas'], ['timestamp', '>=', CORTE], ['timestamp', '<', HOJE]] });
+  });
+
   it('Administrador: escuta e passado pelas duas unidades (índice escopo+timestamp)', () => {
     const fs = fakeFs();
     abrirLogs(fs, { leitura: null, inicioHoje: HOJE }, cbsHoje());

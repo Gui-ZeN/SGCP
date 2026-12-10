@@ -285,7 +285,7 @@ export default function App() {
     leitura: escopoLeitor,
     autor: escopoParaGravar(escopoLeitor, sedes || [], selectedSede),
     pronto: escopoPronto,
-  }, viu('admin') || historicoDeVagaAberto || relatoSemBase);
+  }, viu('admin') || relatoSemBase ? true : historicoDeVagaAberto ? 'Vagas' : false);
   // Toda planilha baixada vai para a auditoria (EXPORTOU, sem nomes — só o
   // arquivo e as linhas; 04/12/2026). O ref pega o logAction da hora do clique.
   const logActionRef = useRef(logAction); logActionRef.current = logAction;

@@ -106,11 +106,12 @@ export function abrirLogs(
 /** O passado [corte, inicioHoje), lido UMA vez (com uma 2ª tentativa). Devolve o "fechar". */
 export function lerPassadoDosLogs(
   fs: { db: any; collection: any; query: any; where: any; getDocs: any },
-  { leitura, corte, inicioHoje }: { leitura: Escopo | null; corte: string; inicioHoje: string },
+  { leitura, corte, inicioHoje, modulo }: { leitura: Escopo | null; corte: string; inicioHoje: string; modulo?: string },
   { aoPassado, aoErroPassado }: { aoPassado: (l: SystemLog[]) => void; aoErroPassado: (e: any) => void }
 ): () => void {
   let vivo = true;
   const lerPassado = () => fs.getDocs(fs.query(fs.collection(fs.db, 'logs'), fs.where('escopo', leitura ? '==' : 'in', leitura || UNIDADES),
+    ...(modulo ? [fs.where('modulo', '==', modulo)] : []),
     fs.where('timestamp', '>=', corte), fs.where('timestamp', '<', inicioHoje)));
   // ⚠️ Sem o passado o relato do dia soma mês/ano errado e "Recalcular pausas"
   // gravaria com 45 dias faltando (auditoria 03/12/2026): uma 2ª tentativa e,
@@ -160,8 +161,13 @@ export function useLogs(
   canSeeLogs: boolean = false,
   actorRegiao: string = '',
   isolamento: { leitura: Escopo | null; autor: Escopo; pronto: boolean } = { leitura: null, autor: 'colegio', pronto: true },
-  /** Ler também o passado de 45 dias. Só liga (quem chama o mantém ligado depois). */
-  comPassado: boolean = true
+  /**
+   * Ler também o passado de 45 dias. Só liga (quem chama o mantém ligado depois).
+   * 'Vagas' (10/12/2026): só o log do módulo Vagas — o histórico de uma vaga
+   * aberta lia ~2,7 mil logs da unidade para mostrar 12 linhas; assim ~480. Se
+   * depois pedirem tudo (Auditoria, Resumo sem acumulado), relê o passado inteiro.
+   */
+  comPassado: boolean | 'Vagas' = true
 ) {
   const [recentes, setRecentes] = useState<SystemLog[]>([]);
   const [anteriores, setAnteriores] = useState<SystemLog[]>([]);
@@ -212,7 +218,7 @@ export function useLogs(
     const espera = esperaDoPassado();
     esperaRef.current = espera;
     setErroPassado(null);
-    const parar = lerPassadoDosLogs({ db, collection, query, where, getDocs }, { leitura: isolamento.leitura, corte, inicioHoje }, {
+    const parar = lerPassadoDosLogs({ db, collection, query, where, getDocs }, { leitura: isolamento.leitura, corte, inicioHoje, modulo: comPassado === 'Vagas' ? 'Vagas' : undefined }, {
       // O ref antes do "chegou": quem espera roda antes do próximo render.
       aoPassado: (l) => { passadoRef.current = l; setPassado(l); espera.chegou(); setLendoPassado(false); },
       aoErroPassado: () => { setErroPassado(MSG_ERRO_PASSADO); espera.falhou(); setLendoPassado(false); },

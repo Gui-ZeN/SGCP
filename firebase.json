@@ -16,5 +16,5 @@
     }
   ],
   "_comentario_bancos": "Só o banco ai-studio: o '(default)' NÃO existe neste projeto (conferido em 19/11/2026). Listado aqui, o `firebase deploy --only firestore` dava 404 nele e parava ANTES de liberar as regras, mesmo dizendo 'deployed indexes successfully'.",
-  "_comentario_indices": "Índice composto de logs (escopo + timestamp): o Coordenador lê só a unidade dele E só a janela ao vivo dos últimos 45 dias (useLogs, 16/10/2026). Sem o índice, a consulta é recusada."
+  "_comentario_indices": "Índice composto de logs (escopo + timestamp): o Coordenador lê só a unidade dele E só a janela ao vivo dos últimos 45 dias (useLogs, 16/10/2026). Sem o índice, a consulta é recusada. O de logs (escopo + modulo + timestamp, 10/12/2026) é do histórico de uma vaga: lê só o log de Vagas dos 45 dias."
 }
