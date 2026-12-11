@@ -9,7 +9,7 @@ import { Natal } from './Natal';
 import { pendenciasDoDia, quandoVence, fechamentoDoMes, relatoriosGerados } from '../utils/inicio';
 import { abaDaUnidade } from '../utils/pendenciasDoMes';
 import { escopoDaSede } from '../utils/unidade';
-import { ehRealizada } from '../utils/selecao';
+import { contaComoRealizada } from '../utils/selecao';
 import { formatDateBR, dataISOLocal, toISOInput } from '../utils/date';
 import { linkPara, type Aba } from '../lib/rotas';
 import { ReguaFunil, funilDasVagas } from './vagas/ReguaFunil';
@@ -222,7 +222,7 @@ export const HomeSection: React.FC<HomeSectionProps> = ({
   const vagasAbertas = filteredVagas.filter(v => ['ABERTA', 'REABERTA'].includes((v.status || '').toUpperCase())).length;
   const emExperiencia = experiencias.filter(e => ['EM_ANALISE', 'PRORROGADO'].includes(e.status)).length;
   const mesBR = hojeBR.slice(3);
-  const selecoesDoMes = (selecoes || []).filter(s => ehRealizada(s) && (s.data || '').slice(3) === mesBR);
+  const selecoesDoMes = (selecoes || []).filter(s => contaComoRealizada(s) && (s.data || '').slice(3) === mesBR);
   const treinados = treinamentos.reduce((a, t) => a + (t.qtdRealizada || 0), 0);
   const clima = entrevistas.length
     ? (entrevistas.reduce((a, e) => a + (e.notaClimaOrg || 0), 0) / entrevistas.length).toFixed(1).replace('.', ',')

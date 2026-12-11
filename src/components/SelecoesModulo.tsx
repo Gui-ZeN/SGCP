@@ -12,13 +12,14 @@
 import React, { useMemo, useState } from 'react';
 import type { Selecao, Candidato, Vaga } from '../types';
 import type { Sede } from '../hooks/useMetadata';
-import { ehRealizada, codigosDasVagas } from '../utils/selecao';
+import { ehRealizada, contaComoRealizada, codigosDasVagas } from '../utils/selecao';
 import { formatDateBR, toISOInput, dataISOLocal } from '../utils/date';
 import {
   opcoesDeSede, naSede, siglaDaSede, anoMes, anosDosDados, MESES_LONGOS,
 } from '../utils/filtroIndicadores';
 import { normalizarNome } from '../utils/catalogo';
 import { CandidatosPlanilha } from './CandidatosPlanilha';
+import type { Dados as DadosDoCandidato } from './CandidatosDoDia';
 import { ModalSelecao, formularioDaVaga, formularioVazio, sugestoesDeSelecoes } from './selecoes/ModalSelecao';
 import { Plus, Search } from 'lucide-react';
 import { FiltroMultiplo } from './ui/FiltroMultiplo';
@@ -46,6 +47,8 @@ interface Props {
   candidatos?: Candidato[];
   salvarCandidato?: (selecao: Selecao, dados: Dados, id?: string) => Promise<void>;
   registrarCandidatos?: (selecao: Selecao, nomes: string[]) => Promise<void>;
+  /** "Remarcado" (11/12/2026): leva a pessoa para o dia novo e marca a original. */
+  remarcarCandidato?: (selecao: Selecao, candidato: Candidato, dados: DadosDoCandidato) => Promise<void>;
   removerCandidato?: (selecao: Selecao, id: string) => Promise<void>;
   /** Candidatos de antes da janela ao vivo (60 dias): a seleção aberta… */
   garantirCandidatos?: (selecoes: Selecao[]) => void;
@@ -60,7 +63,7 @@ const ordem = (d: string) => { const am = anoMes(d); return am ? am[0] * 10000 +
 
 export const SelecoesModulo: React.FC<Props> = ({
   selecoes, sedes, vagas = [], foco, novaParaVaga, setores = [], sedePadrao = '', responsavelPadrao = '', salvarSelecao, criarSelecao,
-  candidatos, salvarCandidato, registrarCandidatos, removerCandidato, confirmAction, excluirSelecao,
+  candidatos, salvarCandidato, registrarCandidatos, remarcarCandidato, removerCandidato, confirmAction, excluirSelecao,
   garantirCandidatos, carregarCandidatosDosAnos,
 }) => {
   // ── filtros ──
@@ -104,9 +107,10 @@ export const SelecoesModulo: React.FC<Props> = ({
   // convocados de agendada e presença só de realizada daria dois números
   // diferentes para o mesmo mês em duas telas.
   const total = useMemo(() => {
-    const feitas = linhas.filter(ehRealizada);
+    // Dia todo remarcado: nem feita nem agendada (11/12/2026).
+    const feitas = linhas.filter(contaComoRealizada);
     const soma = (k: 'convocados' | 'compareceram' | 'ausentes' | 'desistiram' | 'contratados') => feitas.reduce((t, s) => t + (Number(s[k]) || 0), 0);
-    return { feitas: feitas.length, agendadas: linhas.length - feitas.length,
+    return { feitas: feitas.length, agendadas: linhas.filter(s => !ehRealizada(s)).length,
       convocados: soma('convocados'), compareceram: soma('compareceram'), ausentes: soma('ausentes'), desistiram: soma('desistiram'), contratados: soma('contratados') };
   }, [linhas]);
 
@@ -310,7 +314,7 @@ export const SelecoesModulo: React.FC<Props> = ({
           key={`lista-${filtroSel || 'todos'}`}
           selecoes={selFiltrada ? [selFiltrada] : filtradas} busca={busca} candidatos={candidatos || []} sedes={sedes}
           soPedagogico={selFiltrada ? selFiltrada.origem === 'pedagogico' : origens.length === 1 && origens[0] === 'pedagogico'}
-          onSalvar={salvarCandidato} onRegistrar={registrarCandidatos} onRemover={removerCandidato}
+          onSalvar={salvarCandidato} onRegistrar={registrarCandidatos} onRemarcar={remarcarCandidato} onRemover={removerCandidato}
           onNovaSelecao={criarSelecao ? () => { setVagaDaNova(null); setAberta('nova'); } : undefined}
           confirmAction={confirmAction}
         />

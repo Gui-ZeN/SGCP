@@ -21,6 +21,19 @@ export function ehRealizada(s: Pick<Selecao, 'status'>): boolean {
   return (s.status || 'realizado') === 'realizado';
 }
 
+/**
+ * Realizada E aconteceu — o recorte de tudo que CONTA dias de seleção
+ * (Indicadores, relatório e Excel do mês, Início, total do módulo).
+ *
+ * Dia de números pela lista sem ninguém que conte (todos remarcados, 11/12/2026)
+ * fica "realizado" — senão viraria pendência "sem confirmar" —, mas NÃO
+ * aconteceu: contá-lo somaria um dia de seleção zerado. Para saber se ainda
+ * está pendente, continua valendo `ehRealizada`.
+ */
+export function contaComoRealizada(s: { status?: string; numerosPelaLista?: boolean; convocados?: number }): boolean {
+  return (s.status || 'realizado') === 'realizado' && !(s.numerosPelaLista && !Number(s.convocados));
+}
+
 /** Agendamento cuja data já passou e ninguém confirmou — vira cobrança na agenda. */
 export function estaAtrasada(s: Pick<Selecao, 'status' | 'data'>, hojeBR: string): boolean {
   if (ehRealizada(s)) return false;
@@ -99,7 +112,7 @@ export function funilDaVaga(
 ): FunilDaVaga {
   const codigo = vaga.codigo === undefined || vaga.codigo === null ? null : Number(vaga.codigo);
   const ligadas = selecoes.filter(s => {
-    if (!ehRealizada(s)) return false;
+    if (!contaComoRealizada(s)) return false;
     if (s.vagaIds?.includes(vaga.id) || s.vagaId === vaga.id) return true;
     return codigo !== null && codigosDasVagas(s).includes(codigo);
   });

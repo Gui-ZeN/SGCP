@@ -17,10 +17,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Candidato, Selecao } from '../types';
 import type { Sede } from '../hooks/useMetadata';
-import { RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, type ResultadoCandidato, type Contratacao } from '../utils/candidatos';
+import { CONTRATACOES, MOTIVOS_DESISTENCIA, foiRemarcado, type ResultadoCandidato, type Contratacao } from '../utils/candidatos';
 import { anoMes, siglaDaSede } from '../utils/filtroIndicadores';
 import { normalizarNome } from '../utils/catalogo';
-import { comMudanca, MotivoNaoContratado, ContatosTentados, temMotivo, rotuloDoMotivo, type Dados } from './CandidatosDoDia';
+import { comMudanca, MotivoNaoContratado, ContatosTentados, temMotivo, rotuloDoMotivo, opcoesDeResultado, dadosDaRemarcacao, ModalRemarcar, type Dados } from './CandidatosDoDia';
 import { ListaDeNomes, nomesPreenchidos } from './ui/ListaDeNomes';
 import { SeloBanco } from './banco/SeloBanco';
 import { separarTelefone } from '../utils/bancoCandidatos';
@@ -44,6 +44,8 @@ interface Props {
   soPedagogico: boolean;
   onSalvar?: (selecao: Selecao, dados: Dados, id?: string) => Promise<void>;
   onRegistrar?: (selecao: Selecao, nomes: string[]) => Promise<void>;
+  /** Sem ele, "Remarcado" não aparece na lista de resultados (11/12/2026). */
+  onRemarcar?: (selecao: Selecao, candidato: Candidato, dados: Dados) => Promise<void>;
   onRemover?: (selecao: Selecao, id: string) => Promise<void>;
   onNovaSelecao?: () => void;
   confirmAction?: (titulo: string, mensagem: string, onConfirm: () => void | Promise<void>) => void;
@@ -64,7 +66,7 @@ const td = 'border-r border-slate-100 last:border-r-0';
 const LOTE = 150;
 
 export const CandidatosPlanilha: React.FC<Props> = ({
-  selecoes, busca, candidatos, sedes, soPedagogico, onSalvar, onRegistrar, onRemover, onNovaSelecao, confirmAction,
+  selecoes, busca, candidatos, sedes, soPedagogico, onSalvar, onRegistrar, onRemarcar, onRemover, onNovaSelecao, confirmAction,
 }) => {
   const editavel = !!onSalvar;
   const porId = useMemo(() => new Map(selecoes.map(s => [s.id, s])), [selecoes]);
@@ -118,6 +120,12 @@ export const CandidatosPlanilha: React.FC<Props> = ({
   };
 
   const salvar = (s: Selecao, c: Candidato, m: Partial<Dados>) => onSalvar?.(s, comMudanca(c, m), c.id);
+  // "Remarcado" não grava daqui: primeiro pede a nova data (11/12/2026).
+  const [remarcando, setRemarcando] = useState<{ s: Selecao; c: Candidato } | null>(null);
+  const trocarResultado = (s: Selecao, c: Candidato, r: ResultadoCandidato) => {
+    if (foiRemarcado(r)) setRemarcando({ s, c });
+    else salvar(s, c, { resultado: r });
+  };
   const remover = (s: Selecao, c: Candidato) => {
     if (!onRemover) return;
     const acao = () => onRemover(s, c.id);
@@ -186,7 +194,8 @@ export const CandidatosPlanilha: React.FC<Props> = ({
               <tr className="border-b border-slate-200">
                 <th scope="col" className={th}>Nome</th>
                 {!umaSelecao && <th scope="col" className={th}>Seleção</th>}
-                <th scope="col" className={`${th} w-44`}>{soPedagogico ? 'Teste' : 'Teste / entrevista'}</th>
+                {/* w-52: "Remarcado para 15/12" inteiro no select (auditoria de 11/12/2026; w-44 cortava). */}
+                <th scope="col" className={`${th} w-52`}>{soPedagogico ? 'Teste' : 'Teste / entrevista'}</th>
                 {!soPedagogico && <th scope="col" className={`${th} w-32`}>Contratado</th>}
                 <th scope="col" className={th}>{soPedagogico ? 'Observações' : 'Desistência / observações'}</th>
                 {onRemover && <th scope="col" className={`${th} w-16`}><span className="sr-only">Não chamar / remover</span></th>}
@@ -230,8 +239,8 @@ export const CandidatosPlanilha: React.FC<Props> = ({
                   )}
                   <td className={`${td} px-1 py-0.5`} data-rotulo={soPedagogico ? 'Teste' : 'Teste / entrevista'}>
                     <select aria-label={`Resultado de ${c.nome}`} disabled={!editavel} className={celula} value={c.resultado}
-                      onChange={e => salvar(s, c, { resultado: e.target.value as ResultadoCandidato })}>
-                      {RESULTADOS.map(r => <option key={r.id} value={r.id}>{r.id === 'convocado' ? '—' : r.rotulo}</option>)}
+                      onChange={e => trocarResultado(s, c, e.target.value as ResultadoCandidato)}>
+                      {opcoesDeResultado(c, !!onRemarcar).map(r => <option key={r.id} value={r.id}>{r.id === 'convocado' ? '—' : r.rotulo}</option>)}
                     </select>
                   </td>
                   {!soPedagogico && (
@@ -280,6 +289,11 @@ export const CandidatosPlanilha: React.FC<Props> = ({
             </tbody>
           </table>
         </div>
+      )}
+
+      {remarcando && onRemarcar && (
+        <ModalRemarcar c={remarcando.c} dataDoDia={remarcando.s.data} aoFechar={() => setRemarcando(null)}
+          aoConfirmar={data => onRemarcar(remarcando.s, remarcando.c, dadosDaRemarcacao(remarcando.c, data))} />
       )}
     </section>
   );

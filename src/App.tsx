@@ -27,12 +27,13 @@ import { useAtividades } from './hooks/useAtividades';
 import { useCandidatos, lerCandidatosDasSelecoes } from './hooks/useCandidatos';
 import { definirRegistroDeExportacao } from './utils/xlsxExporter';
 import { excluirLogin } from './lib/excluirLogin';
-import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, limparAoTrocarResultado, type GravacaoRecente } from './utils/candidatos';
+import { recalculoDaSelecao, comGravacoesRecentes, naoContratadoDeFato, limparAoTrocarResultado, foiRemarcado, type GravacaoRecente } from './utils/candidatos';
+import { selecaoDestino, novaSelecaoDaRemarcacao, jaConvocadaNoDestino, recusaDoDestino, selecoesConhecidas, extrasDaRemarcacao, aindaNaoVistas } from './utils/remarcacao';
 import { atendeVaga, camposDoFormulario, origemDoSetor } from './utils/selecao';
 import type { Candidato, Selecao, Vaga, Turnover, Treinamento, Participante } from './types';
 import { salvarPresenca, apagarTurmaComPresenca, realinharPresenca } from './hooks/usePresencas';
 import { apagarAnexosDaTurma } from './hooks/useAnexos';
-import { convocacoesDasLinhas } from './utils/bancoCandidatos';
+import { novosConvocados } from './utils/bancoCandidatos';
 import { ProvedorBanco, useNaoChamar } from './hooks/useBancoCandidatos';
 import { FichaDaPessoa } from './components/banco/FichaDaPessoa';
 import { useDiario } from './hooks/useDiario';
@@ -640,9 +641,12 @@ export default function App() {
 
   // Sem a tela de carregamento global: lançar o resultado de 20 candidatos é
   // 20 trocas de campo, e a tela piscaria a cada uma. Erro ainda avisa.
-  const wrappedSalvarCandidato = (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos'>, id?: string) =>
-    naFila(selecao.id, () => salvarCandidatoAgora(selecao, dados, id));
-  const salvarCandidatoAgora = async (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos'>, id?: string) => {
+  type DadosCandidato = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos' | 'remarcadoPara'>;
+  const wrappedSalvarCandidato = async (selecao: Selecao, dados: DadosCandidato, id?: string) => {
+    await naFila(selecao.id, () => salvarCandidatoAgora(selecao, dados, id));
+  };
+  /** `false` = não gravou (o aviso já saiu). */
+  const salvarCandidatoAgora = async (selecao: Selecao, dados: DadosCandidato, id?: string): Promise<boolean> => {
     let antes: Candidato | undefined;
     try {
       const atuais = await listaDaSelecao(selecao);
@@ -657,7 +661,12 @@ export default function App() {
         { ref: { cargo: selecao.cargo, data: selecao.data, candidato: candidatoId }, escopo: escopoDaSelecao(selecao) });
     } catch (err: any) {
       notify(`Erro ao salvar o candidato: ${err?.message || err}`, 'error');
-      return;
+      return false;
+    }
+    // Saiu de "Remarcado" (11/12/2026): a convocação do dia novo NÃO é apagada
+    // sozinha — pode já ter resultado lá. Só avisa onde ela continua.
+    if (antes && foiRemarcado(antes.resultado) && !foiRemarcado(dados.resultado) && antes.remarcadoPara) {
+      notify(`${dados.nome} continua convocado(a) em ${antes.remarcadoPara}. Se não vem mais, remova lá.`, 'warning');
     }
     // Contratado na seleção → sugere como aprovado da vaga ligada (só sugere:
     // quem confirma é o RH, e concluir a vaga continua no Quadro).
@@ -677,6 +686,7 @@ export default function App() {
           'Registrar e concluir');
       }
     }
+    return true;
   };
 
   /**
@@ -684,12 +694,10 @@ export default function App() {
    * colado junto: o telefone vira campo (Banco de candidatos, 16/10/2026) —
    * é o que separa homônimos no histórico, e entra sem custar campo a mais.
    */
-  const convocadosDe = (linhas: string[]) => convocacoesDasLinhas(linhas)
-    .map(({ nome, telefone }, i) => ({
-      id: `cand_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 8)}`,
-      nome, ...(telefone ? { telefone } : {}),
-      resultado: 'convocado' as const, contratado: '' as const, motivo: '', observacao: '',
-    }));
+  // A montagem mora em utils/bancoCandidatos.ts › novosConvocados (testada);
+  // `extras`: o que a remarcação leva junto do nome (11/12/2026).
+  const convocadosDe = novosConvocados;
+  type ExtrasDaRemarcacao = ReturnType<typeof extrasDaRemarcacao>;
 
   /** Vários nomes de uma vez — a convocação costuma ser de 10, 20 pessoas. */
   const wrappedRegistrarCandidatos = async (selecao: Selecao, nomes: string[]) => {
@@ -702,16 +710,18 @@ export default function App() {
       notify(msg, 'error');
       throw new Error(msg);
     }
-    return naFila(selecao.id, () => executeWithLoading(`Registrando ${nomes.length} candidato(s)...`, async () => {
-      const atuais = await listaDaSelecao(selecao);
-      const novos = convocadosDe(nomes);
-      for (const c of novos) { await gravarCandidatoNaUnidade(c.id, { ...c, selecaoId: selecao.id, data: selecao.data }, selecao); lembrar(selecao.id, c.id, c); }
-      await recalcularSelecao(selecao, [...atuais, ...novos], atuais.length > 0);
-      for (const c of novos) {
-        await logAction('CRIOU', 'Candidatos', `Candidato registrado na seleção de ${selecao.cargo} (${selecao.data}).`,
-          { ref: { cargo: selecao.cargo, data: selecao.data, candidato: c.id }, escopo: escopoDaSelecao(selecao) });
-      }
-    }));
+    return naFila(selecao.id, () => executeWithLoading(`Registrando ${nomes.length} candidato(s)...`, () => registrarCandidatosAgora(selecao, nomes)));
+  };
+  /** O registro em si, sem fila nem tela de carregamento — lança o erro (a remarcação precisa saber se gravou). */
+  const registrarCandidatosAgora = async (selecao: Selecao, nomes: string[], extras?: ExtrasDaRemarcacao) => {
+    const atuais = await listaDaSelecao(selecao);
+    const novos = convocadosDe(nomes, extras);
+    for (const c of novos) { await gravarCandidatoNaUnidade(c.id, { ...c, selecaoId: selecao.id, data: selecao.data }, selecao); lembrar(selecao.id, c.id, c); }
+    await recalcularSelecao(selecao, [...atuais, ...novos], atuais.length > 0);
+    for (const c of novos) {
+      await logAction('CRIOU', 'Candidatos', `Candidato registrado na seleção de ${selecao.cargo} (${selecao.data}).`,
+        { ref: { cargo: selecao.cargo, data: selecao.data, candidato: c.id }, escopo: escopoDaSelecao(selecao) });
+    }
   };
 
   /**
@@ -752,44 +762,97 @@ export default function App() {
     const longo = convocadosDe(nomes).find(c => c.nome.length > 150);
     if (longo) throw new Error(`Um nome passa de 150 letras ("${longo.nome.slice(0, 40)}…"). Confira se não juntou duas pessoas na mesma linha.`);
     return executeWithLoading(nomes.length ? `Criando a seleção com ${nomes.length} nome(s)...` : 'Criando a seleção...', async () => {
-      const vagaIds = campos.vagaIds || [];
-      const selecao = {
-        ...campos,
-        vagaCodigos: vagaIds.map(id => Number(vagas.find(v => v.id === id)?.codigo)).filter(n => Number.isFinite(n)),
-        // Com nomes, os números são da lista desde o início: se um nome falhar
-        // abaixo, lançar os resultados depois ainda recalcula a seleção.
-        ...(nomes.length ? { numerosPelaLista: true } : {}),
-      };
-      const id = await addSelecao(selecao);
-      // Log no módulo PRÓPRIO, e não 'Vagas': o resumo diário conta alterações de
-      // vaga numa linha só, e a seleção ali dentro sumiria na contagem.
-      const ref = { cargo: selecao.cargo, sede: selecao.sede, data: selecao.data, convocados: selecao.convocados };
-      await logAction('CRIOU', 'Seleções', campos.status === 'realizado'
-        ? nomes.length
-          ? `Seleção já realizada lançada: ${selecao.cargo} em ${selecao.sede}, ${selecao.data} — ${nomes.length} nome(s); os resultados vão pela lista.`
-          : `Seleção já realizada lançada: ${selecao.cargo} em ${selecao.sede}, ${selecao.data} — ${selecao.compareceram} de ${selecao.convocados} compareceram.`
-        : `Seleção agendada: ${selecao.cargo} em ${selecao.sede}, ${selecao.data} — ${selecao.convocados} convocado(s)${selecao.vagaCodigos.length ? ` (vaga ${selecao.vagaCodigos.map(c => '#' + c).join(', ')})` : ''}.`,
-        { ref: campos.status === 'realizado' ? { ...ref, compareceram: selecao.compareceram, tipo: 'lancamento' } : ref, escopo: unidadeDe(selecao) });
-      if (!id || !nomes.length) return;
-      const novos = convocadosDe(nomes);
-      // Por id: com dois nomes iguais, filtrar pelo nome tirava da conta o que gravou.
-      const falharam = new Set<string>();
-      for (const c of novos) {
-        try { await gravarCandidatoNaUnidade(c.id, { ...c, selecaoId: id, data: selecao.data }, selecao); lembrar(id, c.id, c); }
-        catch { falharam.add(c.id); }
-      }
-      const gravados = novos.filter(c => !falharam.has(c.id));
-      // Nenhum gravou: recalcular com a lista vazia faria dela "realizada com 0".
-      if (gravados.length) await recalcularSelecao({ ...selecao, id } as Selecao, gravados, false);
-      // Uma linha por candidato, como no registro pela lista: senão os nomes
-      // lançados ao criar não entravam em "Registrou N candidatos" (27/10/2026).
-      for (const c of gravados) {
-        await logAction('CRIOU', 'Candidatos', `Candidato registrado na seleção de ${selecao.cargo} (${selecao.data}).`,
-          { ref: { cargo: selecao.cargo, data: selecao.data, candidato: c.id }, escopo: unidadeDe(selecao) });
-      }
-      if (falharam.size) throw new Error(`a seleção foi criada, mas ${falharam.size} nome(s) não foram gravados: ${novos.filter(c => falharam.has(c.id)).map(c => c.nome).join(', ')}. Lance-os na lista de candidatos da seleção.`);
+      await criarSelecaoAgora(campos, nomes);
     });
   };
+  /** A criação em si, sem tela de carregamento — lança o erro; devolve o id (undefined = o banco recusou). */
+  const criarSelecaoAgora = async (campos: Omit<Selecao, 'id'>, nomes: string[], extras?: ExtrasDaRemarcacao) => {
+    const vagaIds = campos.vagaIds || [];
+    const selecao = {
+      ...campos,
+      vagaCodigos: vagaIds.map(id => Number(vagas.find(v => v.id === id)?.codigo)).filter(n => Number.isFinite(n)),
+      // Com nomes, os números são da lista desde o início: se um nome falhar
+      // abaixo, lançar os resultados depois ainda recalcula a seleção.
+      ...(nomes.length ? { numerosPelaLista: true } : {}),
+    };
+    const id = await addSelecao(selecao);
+    // Log no módulo PRÓPRIO, e não 'Vagas': o resumo diário conta alterações de
+    // vaga numa linha só, e a seleção ali dentro sumiria na contagem.
+    const ref = { cargo: selecao.cargo, sede: selecao.sede, data: selecao.data, convocados: selecao.convocados };
+    await logAction('CRIOU', 'Seleções', campos.status === 'realizado'
+      ? nomes.length
+        ? `Seleção já realizada lançada: ${selecao.cargo} em ${selecao.sede}, ${selecao.data} — ${nomes.length} nome(s); os resultados vão pela lista.`
+        : `Seleção já realizada lançada: ${selecao.cargo} em ${selecao.sede}, ${selecao.data} — ${selecao.compareceram} de ${selecao.convocados} compareceram.`
+      : `Seleção agendada: ${selecao.cargo} em ${selecao.sede}, ${selecao.data} — ${selecao.convocados} convocado(s)${selecao.vagaCodigos.length ? ` (vaga ${selecao.vagaCodigos.map(c => '#' + c).join(', ')})` : ''}.`,
+      { ref: campos.status === 'realizado' ? { ...ref, compareceram: selecao.compareceram, tipo: 'lancamento' } : ref, escopo: unidadeDe(selecao) });
+    if (!id || !nomes.length) return id;
+    const novos = convocadosDe(nomes, extras);
+    // Por id: com dois nomes iguais, filtrar pelo nome tirava da conta o que gravou.
+    const falharam = new Set<string>();
+    for (const c of novos) {
+      try { await gravarCandidatoNaUnidade(c.id, { ...c, selecaoId: id, data: selecao.data }, selecao); lembrar(id, c.id, c); }
+      catch { falharam.add(c.id); }
+    }
+    const gravados = novos.filter(c => !falharam.has(c.id));
+    // Nenhum gravou: recalcular com a lista vazia faria dela "realizada com 0".
+    if (gravados.length) await recalcularSelecao({ ...selecao, id } as Selecao, gravados, false);
+    // Uma linha por candidato, como no registro pela lista: senão os nomes
+    // lançados ao criar não entravam em "Registrou N candidatos" (27/10/2026).
+    for (const c of gravados) {
+      await logAction('CRIOU', 'Candidatos', `Candidato registrado na seleção de ${selecao.cargo} (${selecao.data}).`,
+        { ref: { cargo: selecao.cargo, data: selecao.data, candidato: c.id }, escopo: unidadeDe(selecao) });
+    }
+    if (falharam.size) throw new Error(`a seleção foi criada, mas ${falharam.size} nome(s) não foram gravados: ${novos.filter(c => falharam.has(c.id)).map(c => c.nome).join(', ')}. Lance-os na lista de candidatos da seleção.`);
+    return id;
+  };
+
+  /**
+   * Remarcar (pedido do RH, 11/12/2026 — ver utils/remarcacao.ts): leva a
+   * pessoa para a seleção da mesma vaga no dia novo, ou cria essa seleção; só
+   * DEPOIS marca a original como "Remarcado para dd/mm". Nessa ordem, uma
+   * falha no meio deixa a original como estava, e a nova tentativa não
+   * duplica a pessoa no dia novo (`jaConvocadaNoDestino`).
+   * ⚠️ Fila por DIA NOVO e `criadasNaRemarcacao`: duas remarcações seguidas
+   * para um dia sem seleção criavam duas — a 2ª lia `selecoes` do render,
+   * antes de a escuta trazer a 1ª (auditoria de 11/12/2026).
+   */
+  const criadasNaRemarcacao = useRef<Selecao[]>([]);
+  useEffect(() => { criadasNaRemarcacao.current = aindaNaoVistas(criadasNaRemarcacao.current, selecoes); }, [selecoes]);
+  const wrappedRemarcarCandidato = (selecao: Selecao, candidato: Candidato, dados: DadosCandidato) =>
+    executeWithLoading('Remarcando...', () => naFila(`remarcar_${dados.remarcadoPara}`, async () => {
+      const novaData = dados.remarcadoPara || '';
+      const extras = extrasDaRemarcacao(candidato);
+      const destino = selecaoDestino(selecoesConhecidas(selecoes, criadasNaRemarcacao.current), selecao, novaData);
+      let conferir = ''; // toast é um só: o aviso do homônimo vai junto do sucesso
+      if (destino) {
+        // Recusa e homônimo decidem ANTES de gravar qualquer coisa.
+        const parar = await naFila(destino.id, async () => {
+          const lista = await listaDaSelecao(destino);
+          const recusa = recusaDoDestino(destino, lista);
+          if (recusa) { notify(recusa, 'error'); return true; }
+          const ja = jaConvocadaNoDestino(lista, candidato);
+          const aviso = `Já existe ${candidato.nome} em ${novaData.slice(0, 5)}; não incluí de novo. Confira se é a mesma pessoa.`;
+          if (ja === 'duvida') { notify(`${aviso} Esta linha continua como estava.`, 'warning'); return true; }
+          if (ja === 'nome') conferir = aviso;
+          if (ja === 'nao') await registrarCandidatosAgora(destino, [candidato.nome], extras);
+          return false;
+        });
+        if (parar) return;
+      } else {
+        const campos = novaSelecaoDaRemarcacao(selecao, novaData);
+        const id = await criarSelecaoAgora(campos, [candidato.nome], extras);
+        if (!id) throw new Error(`não deu para criar a seleção de ${novaData}; ${candidato.nome} continua como estava.`);
+        criadasNaRemarcacao.current.push({ ...campos, id, numerosPelaLista: true });
+      }
+      if (!(await naFila(selecao.id, () => salvarCandidatoAgora(selecao, dados, candidato.id)))) {
+        notify(`${candidato.nome} já entrou em ${novaData}, mas esta linha não foi marcada. Escolha "Remarcado" de novo: lá ela não entra duas vezes.`, 'warning');
+        return;
+      }
+      await logAction('ALTEROU', 'Candidatos',
+        `Candidato remarcado da seleção de ${selecao.cargo} (${selecao.data}) para ${novaData}${destino ? '' : ', em seleção criada para o dia'}.`,
+        { ref: { cargo: selecao.cargo, data: selecao.data, candidato: candidato.id, para: novaData }, escopo: escopoDaSelecao(selecao) });
+      notify(`${candidato.nome} remarcado(a) para ${novaData}${destino ? '' : ' — a seleção do dia foi criada'}.${conferir ? ' ' + conferir : ''}`, conferir ? 'warning' : 'success');
+    }));
 
   /**
    * Os modais do Kanban (Entrevista → Testes → Documentação) mudam vários
@@ -1842,6 +1905,7 @@ export default function App() {
               criarSelecao={canManageModules ? criarSelecao : undefined}
               candidatos={canManageModules ? candidatos : undefined}
               salvarCandidato={canManageModules ? wrappedSalvarCandidato : undefined}
+              remarcarCandidato={canManageModules ? wrappedRemarcarCandidato : undefined}
               registrarCandidatos={canManageModules ? wrappedRegistrarCandidatos : undefined}
               removerCandidato={canManageModules ? wrappedRemoverCandidato : undefined}
               garantirCandidatos={canManageModules ? garantirCandidatos : undefined}
@@ -1869,6 +1933,7 @@ export default function App() {
               // Candidatos: nome e resultado de teste — só o RH, sem Visualizador.
               candidatos={canManageModules ? candidatos : undefined}
               salvarCandidato={canManageModules ? wrappedSalvarCandidato : undefined}
+              remarcarCandidato={canManageModules ? wrappedRemarcarCandidato : undefined}
               registrarCandidatos={canManageModules ? wrappedRegistrarCandidatos : undefined}
               removerCandidato={canManageModules ? wrappedRemoverCandidato : undefined}
               garantirCandidatos={canManageModules ? garantirCandidatos : undefined}

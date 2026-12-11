@@ -15,7 +15,7 @@
 import type { Vaga, Experiencia, Selecao } from '../types';
 import { anoMes, noPeriodo, type Periodo } from './filtroIndicadores';
 import { origemDoSetor } from './selecao';
-import { ehRealizada } from './selecao';
+import { contaComoRealizada } from './selecao';
 import { normalizarNome } from './catalogo';
 import type { RecorteSelecao } from './indicadores';
 
@@ -64,7 +64,7 @@ export function funilCompleto(entrada: {
   hojeISO: string;
 }): FunilCompleto {
   const { selecoes, vagas, experiencias, periodo, recorte, hojeISO } = entrada;
-  const realizadas = selecoes.filter(ehRealizada);
+  const realizadas = selecoes.filter(contaComoRealizada);
   const chamados = realizadas.reduce((t, s) => t + (s.convocados || 0), 0);
   const compareceram = realizadas.reduce((t, s) => t + (s.compareceram || 0), 0);
 

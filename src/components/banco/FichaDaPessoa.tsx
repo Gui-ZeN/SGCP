@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { useBanco } from '../../hooks/useBancoCandidatos';
 import { Modal } from '../ui/Modal';
 import { Atalho } from '../ui/Atalhos';
-import { rotuloDoResultado, CONTRATACOES } from '../../utils/candidatos';
+import { rotuloDoResultado, rotuloRemarcado, CONTRATACOES } from '../../utils/candidatos';
 import { MOTIVOS_NAO_CHAMAR, formatarTelefone, normalizarTelefone } from '../../utils/bancoCandidatos';
 
 const quando = (em: any) => {
@@ -153,7 +153,7 @@ export function FichaDaPessoa() {
                 </td>
                 <td data-rotulo="Cargo"><span>{cargo || '—'}{sede && <span className="sub">{sede}</span>}</span></td>
                 <td data-rotulo="Resultado">
-                  <span>{rotuloDoResultado(c.resultado)}
+                  <span>{c.resultado === 'remarcado' ? rotuloRemarcado(c.remarcadoPara) : rotuloDoResultado(c.resultado)}
                     {c.contratado && c.contratado !== 'nao' && <span className="sub">{CONTRATACOES.find(x => x.id === c.contratado)?.rotulo}</span>}
                   </span>
                 </td>

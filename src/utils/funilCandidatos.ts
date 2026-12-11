@@ -10,13 +10,17 @@
  */
 import type { Candidato, Selecao } from '../types';
 import { selecoesDaVaga } from './selecao';
-import { naoCompareceu } from './candidatos';
+import { naoCompareceu, foiRemarcado } from './candidatos';
 
 export interface CandidatoNaVaga extends Candidato {
   selecao: Selecao;
 }
 
-/** Os candidatos das seleções ligadas à vaga, cada um com a sua seleção. */
+/**
+ * Os candidatos das seleções ligadas à vaga, cada um com a sua seleção.
+ * Remarcado fica de fora do Kanban (11/12/2026): a pessoa segue pelo
+ * candidato "convocado" do dia novo, e mostrá-la duas vezes a contaria duas.
+ */
 export function candidatosDaVaga(
   vaga: { id: string; codigo?: number | string },
   selecoes: Selecao[],
@@ -25,19 +29,24 @@ export function candidatosDaVaga(
   const ligadas = selecoesDaVaga(selecoes, vaga);
   const porId = new Map(ligadas.map(s => [s.id, s]));
   return candidatos
-    .filter(c => porId.has(c.selecaoId))
+    .filter(c => porId.has(c.selecaoId) && !foiRemarcado(c.resultado))
     .map(c => ({ ...c, selecao: porId.get(c.selecaoId)! }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-/** Veio à seleção: tem resultado e não é ausente (nem sem interesse, sem retorno, trabalhando). */
-export const veio = (c: Pick<Candidato, 'resultado'>) => c.resultado !== 'convocado' && !naoCompareceu(c.resultado);
+/** Veio à seleção: tem resultado e não é ausente (nem sem interesse, sem retorno, trabalhando) nem remarcado. */
+export const veio = (c: Pick<Candidato, 'resultado'>) => c.resultado !== 'convocado' && !naoCompareceu(c.resultado) && !foiRemarcado(c.resultado);
 
-/** Resultados que encerram a pessoa no processo. */
+/**
+ * Resultados que encerram a pessoa no processo. Remarcado NÃO encerra
+ * (11/12/2026): ela continua, no dia novo.
+ */
 const PARA = new Set(['desistiu', 'r_restricao', 'risco', 'fora_perfil']);
 export const saiuDoProcesso = (c: Pick<Candidato, 'resultado'>) => PARA.has(c.resultado) || naoCompareceu(c.resultado);
 
-export function presenca(lista: Pick<Candidato, 'resultado'>[]) {
+export function presenca(todos: Pick<Candidato, 'resultado'>[]) {
+  // Remarcado conta só no dia novo, como em `numerosDoDia`.
+  const lista = todos.filter(c => !foiRemarcado(c.resultado));
   const ausentes = lista.filter(c => naoCompareceu(c.resultado)).length;
   const semResultado = lista.filter(c => c.resultado === 'convocado').length;
   return { convocados: lista.length, compareceram: lista.length - ausentes - semResultado, ausentes, semResultado };

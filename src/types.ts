@@ -365,6 +365,11 @@ export interface Candidato {
   motivoNaoContratado?: string;
   /** Meios de contato tentados, quando "Sem retorno" (07/12/2026). Ver MEIOS_DE_CONTATO. */
   contatos?: string[];
+  /**
+   * DD/MM/AAAA — o dia para onde a pessoa foi remarcada, quando "Remarcado"
+   * (11/12/2026). Lá ela é OUTRO candidato, "convocado"; aqui fica só a nota.
+   */
+  remarcadoPara?: string;
   observacao?: string;
   /**
    * Onde a pessoa está no funil da vaga, conduzido pelo Kanban (desde

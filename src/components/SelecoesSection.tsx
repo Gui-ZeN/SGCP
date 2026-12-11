@@ -3,7 +3,7 @@ import type { Selecao, Vaga, Integracao, Entrevista, Consulta, Experiencia } fro
 import type { Sede } from '../hooks/useMetadata';
 import type { Atividade } from '../hooks/useAtividades';
 import type { Candidato } from '../types';
-import { CandidatosDoDia } from './CandidatosDoDia';
+import { CandidatosDoDia, type Dados as DadosDoCandidato } from './CandidatosDoDia';
 import { relatoPorPessoa, TAREFAS_PADRAO, totalContado, type EntradaLog, type Diario, type Tarefa, type ResumoAcumulado } from '../utils/resumoDia';
 import { siglaCanonica } from '../utils/unidade';
 import { montarAgendaDoDia } from '../utils/agenda';
@@ -102,6 +102,8 @@ interface SelecoesSectionProps {
   candidatos?: Candidato[];
   salvarCandidato?: (selecao: Selecao, dados: Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao'>, id?: string) => Promise<void>;
   registrarCandidatos?: (selecao: Selecao, nomes: string[]) => Promise<void>;
+  /** "Remarcado" (11/12/2026): leva a pessoa para o dia novo e marca a original. */
+  remarcarCandidato?: (selecao: Selecao, candidato: Candidato, dados: DadosDoCandidato) => Promise<void>;
   removerCandidato?: (selecao: Selecao, id: string) => Promise<void>;
   /** Traz os candidatos de seleções de antes da janela ao vivo (dia antigo aberto). */
   garantirCandidatos?: (selecoes: Selecao[]) => void;
@@ -135,7 +137,7 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
     atividades = [], adicionarAtividade, atualizarAtividade, removerAtividade, confirmAction,
     logs, erroLogs, acumulado, aoMudarDia, usuarios = [], diarios = [], salvarMeuDia, emailAtual = '', meuLog = [],
     tarefas = TAREFAS_PADRAO, criarTarefa, ajustarTarefa, apagarTarefa,
-    candidatos, salvarCandidato, registrarCandidatos, removerCandidato, garantirCandidatos, foco, excluirSelecao,
+    candidatos, salvarCandidato, registrarCandidatos, remarcarCandidato, removerCandidato, garantirCandidatos, foco, excluirSelecao,
     ...fontes
   } = props;
   const [diaISO, setDiaISO] = useState(() => foco?.dia || dataISOLocal());
@@ -1054,6 +1056,7 @@ export const SelecoesSection: React.FC<SelecoesSectionProps> = (props) => {
             candidatos={porSelecao.get(sel.id) || []}
             onSalvar={(dados, id) => salvarCandidato(sel, dados, id)}
             onRegistrar={nomes => registrarCandidatos(sel, nomes)}
+            onRemarcar={remarcarCandidato ? (c, dados) => remarcarCandidato(sel, c, dados) : undefined}
             onRemover={id => removerCandidato(sel, id)}
             onFechar={() => setCandidatosDe(null)}
             confirmAction={confirmAction}

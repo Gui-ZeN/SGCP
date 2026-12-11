@@ -22,7 +22,7 @@ import { normalizeKey } from '../lib/spreadsheetImport';
 export type ResultadoCandidato =
   | 'convocado' | 'ausente' | 'compareceu' | 'aprovado'
   | 'r_observacao' | 'r_restricao' | 'risco' | 'fora_perfil' | 'desistiu'
-  | 'sem_interesse' | 'sem_retorno' | 'trabalhando';
+  | 'sem_interesse' | 'sem_retorno' | 'trabalhando' | 'remarcado';
 
 export const RESULTADOS: { id: ResultadoCandidato; rotulo: string }[] = [
   { id: 'convocado', rotulo: 'Convocado (sem resultado)' },
@@ -31,6 +31,8 @@ export const RESULTADOS: { id: ResultadoCandidato; rotulo: string }[] = [
   { id: 'sem_interesse', rotulo: 'Sem interesse na vaga' },
   { id: 'sem_retorno', rotulo: 'Sem retorno' },
   { id: 'trabalhando', rotulo: 'Trabalhando atualmente' },
+  // Pedido do RH (11/12/2026): ver `foiRemarcado`.
+  { id: 'remarcado', rotulo: 'Remarcado' },
   { id: 'compareceu', rotulo: 'Compareceu' },
   { id: 'aprovado', rotulo: 'Aprovado' },
   { id: 'r_observacao', rotulo: 'R. Observação' },
@@ -49,6 +51,19 @@ export const rotuloDoResultado = (id: ResultadoCandidato) => RESULTADOS.find(r =
  */
 const NAO_COMPARECEU = new Set<string>(['ausente', 'sem_interesse', 'sem_retorno', 'trabalhando']);
 export const naoCompareceu = (resultado: string) => NAO_COMPARECEU.has(resultado);
+/**
+ * Remarcado (pedido do RH, decisão do Guilherme em 11/12/2026): a pessoa não
+ * pôde vir e pediu outro dia. Não é falta. SAI de todas as contas do dia
+ * original — não é convocado, ausente, compareceu, desistiu nem contratado —
+ * e conta só no dia novo, onde entra outro candidato, "convocado"
+ * (App › remarcarCandidato). ⚠️ Todo cálculo que lê a lista de candidatos
+ * tira o remarcado ANTES de contar: um resultado desconhecido cai em
+ * "compareceu" (lista − ausentes − pendentes).
+ */
+export const foiRemarcado = (resultado: string) => resultado === 'remarcado';
+/** "Remarcado para 18/12" — dia e mês da nova data (DD/MM/AAAA). */
+export const rotuloRemarcado = (remarcadoPara?: string) =>
+  remarcadoPara ? `Remarcado para ${remarcadoPara.slice(0, 5)}` : 'Remarcado';
 /** "Não veio" no Kanban: quem já está num "não veio" específico mantém; o resto vira Ausente. */
 export const resultadoAoNaoVir = <R extends string>(atual: R): R | 'ausente' => (naoCompareceu(atual) ? atual : 'ausente');
 
@@ -63,14 +78,16 @@ export const temMotivo = (r: string) => r === 'desistiu' || r === 'sem_interesse
  * do `comMudanca` da tabela — motivo só em Desistiu/Sem interesse, contatos só
  * em Sem retorno. Sem isso, um motivo velho do "Sem interesse" passava a contar
  * como motivo de DESISTÊNCIA quando o Kanban marcava "Desistiu" (auditoria de
- * 07/12/2026). Só mexe quando o resultado muda.
+ * 07/12/2026). Só mexe quando o resultado muda. A nova data do remarcado
+ * (`remarcadoPara`) só existe enquanto ele é "Remarcado" (11/12/2026).
  */
-export function limparAoTrocarResultado<C extends { resultado?: string; motivo?: string; contatos?: string[] }>(campos: C): C {
+export function limparAoTrocarResultado<C extends { resultado?: string; motivo?: string; contatos?: string[]; remarcadoPara?: string }>(campos: C): C {
   if (campos.resultado === undefined) return campos;
   return {
     ...campos,
     ...(temMotivo(campos.resultado) ? {} : { motivo: '' }),
     ...(campos.resultado === 'sem_retorno' ? {} : { contatos: [] }),
+    ...(foiRemarcado(campos.resultado) ? {} : { remarcadoPara: '' }),
   };
 }
 
@@ -140,7 +157,9 @@ export type NumerosDoDia = Pick<Selecao, 'convocados' | 'compareceram' | 'ausent
   & { motivos: Record<string, number>; naoContratados: number; motivosNaoContratacao: Record<string, number>;
     motivosSemInteresse: Record<string, number> };
 
-export function numerosDoDia(candidatos: CandidatoDoDia[]): NumerosDoDia {
+export function numerosDoDia(todos: CandidatoDoDia[]): NumerosDoDia {
+  // Remarcado conta só no dia novo (11/12/2026): fora até do total de convocados.
+  const candidatos = todos.filter(c => !foiRemarcado(c.resultado));
   const conta = (f: (c: CandidatoDoDia) => boolean) => candidatos.filter(f).length;
   const motivos: Record<string, number> = {};
   const motivosNaoContratacao: Record<string, number> = {};

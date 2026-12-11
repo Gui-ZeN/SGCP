@@ -6,24 +6,29 @@
  * 2026", "PEDAGÓGICO 2026") dentro do sistema. Os números do dia saem desta
  * lista (ver `numerosDoDia`): lançar aqui É confirmar a presença.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import type { Candidato, Selecao } from '../types';
 import {
   RESULTADOS, CONTRATACOES, MOTIVOS_DESISTENCIA, MOTIVOS_NAO_CONTRATACAO, MEIOS_DE_CONTATO, numerosDoDia, naoContratadoDeFato, temMotivo,
-  type ResultadoCandidato, type Contratacao,
+  foiRemarcado, rotuloRemarcado, type ResultadoCandidato, type Contratacao,
 } from '../utils/candidatos';
+import { erroDaNovaData, brDeIso } from '../utils/remarcacao';
+import { dataISOLocal } from '../utils/date';
+import { Modal } from './ui/Modal';
 import { X, Trash2, UserPlus } from 'lucide-react';
 import { ListaDeNomes, nomesPreenchidos } from './ui/ListaDeNomes';
 import { SeloBanco } from './banco/SeloBanco';
 import { BotaoNaoChamar } from './banco/BotaoNaoChamar';
 
-export type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos'>;
+export type Dados = Pick<Candidato, 'nome' | 'resultado' | 'contratado' | 'motivo' | 'motivoNaoContratado' | 'observacao' | 'contatos' | 'remarcadoPara'>;
 
 interface Props {
   selecao: Selecao;
   candidatos: Candidato[];
   onSalvar: (dados: Dados, id: string) => Promise<void>;
   onRegistrar: (nomes: string[]) => Promise<void>;
+  /** Sem ele, "Remarcado" não aparece na lista de resultados. */
+  onRemarcar?: (candidato: Candidato, dados: Dados) => Promise<void>;
   onRemover: (id: string) => Promise<void>;
   onFechar: () => void;
   confirmAction?: (titulo: string, mensagem: string, onConfirm: () => void | Promise<void>) => void;
@@ -42,15 +47,71 @@ export function comMudanca(c: Candidato, mudanca: Partial<Dados>): Dados {
   const d: Dados = {
     nome: c.nome, resultado: c.resultado, contratado: c.contratado || '',
     motivo: c.motivo || '', motivoNaoContratado: c.motivoNaoContratado || '', observacao: c.observacao || '',
-    contatos: c.contatos || [], ...mudanca,
+    contatos: c.contatos || [], remarcadoPara: c.remarcadoPara || '', ...mudanca,
   };
   if (!temMotivo(d.resultado)) d.motivo = '';
   if (!naoContratadoDeFato(d)) d.motivoNaoContratado = '';
   if (d.resultado !== 'sem_retorno') d.contatos = [];
+  if (!foiRemarcado(d.resultado)) d.remarcadoPara = '';
   return d;
 }
 
 export { temMotivo };
+
+/**
+ * O que a lista de resultados mostra: "Remarcado" só onde dá para remarcar,
+ * e, para quem já está remarcado, "Remarcado para 18/12" no próprio select.
+ */
+export const opcoesDeResultado = (c: Pick<Candidato, 'resultado' | 'remarcadoPara'>, podeRemarcar: boolean) =>
+  RESULTADOS
+    .filter(r => !foiRemarcado(r.id) || podeRemarcar || foiRemarcado(c.resultado))
+    .map(r => (foiRemarcado(r.id) ? { ...r, rotulo: rotuloRemarcado(foiRemarcado(c.resultado) ? c.remarcadoPara : '') } : r));
+
+/** Os campos gravados no candidato do dia original ao remarcar. */
+export const dadosDaRemarcacao = (c: Candidato, novaDataBR: string): Dados =>
+  // Contratação vai junto para o dia novo: aqui ela não conta mais (11/12/2026).
+  comMudanca(c, { resultado: 'remarcado', remarcadoPara: novaDataBR, contratado: '' });
+
+/**
+ * Pede a nova data do "Remarcado" (pedido do RH, 11/12/2026). Cancelar não
+ * muda nada: o select de resultado é controlado e volta sozinho ao gravado.
+ * Confirmar fecha na hora — a tela de carregamento cobre o resto e um 2º
+ * clique não acha o botão.
+ */
+export function ModalRemarcar({ c, dataDoDia, aoFechar, aoConfirmar }: {
+  c: Candidato; dataDoDia: string; aoFechar: () => void; aoConfirmar: (novaDataBR: string) => void;
+}) {
+  const [nova, setNova] = useState('');
+  const idForm = useId();
+  const idErro = useId();
+  const hoje = dataISOLocal();
+  const erro = nova ? erroDaNovaData(nova, dataDoDia, hoje) : null;
+  const confirmar = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nova || erro) return;
+    aoFechar();
+    aoConfirmar(brDeIso(nova));
+  };
+  return (
+    <Modal titulo="Remarcar" antes={c.nome} uso="Remarcar candidato" largura="sm" aoFechar={aoFechar}
+      rodape={<>
+        <button type="button" className="btn" onClick={aoFechar}>Cancelar</button>
+        <button type="submit" form={idForm} className="btn btn-primario" disabled={!nova || !!erro}>Remarcar</button>
+      </>}>
+      <form id={idForm} onSubmit={confirmar} className="space-y-3">
+        <p className="text-[13px]" style={{ color: 'var(--tinta-2)' }}>
+          Sai das contas de {dataDoDia} (não fica como ausente) e entra como convocado(a) na seleção desta vaga no novo dia.
+          Se ainda não houver seleção nesse dia, ela é criada com os mesmos cargo, sede e responsáveis.
+        </p>
+        <label className="block"><span className="rotulo">Nova data</span>
+          <input autoFocus type="date" className="campo w-full tabular-nums" value={nova} min={hoje} required
+            aria-invalid={!!erro} aria-describedby={erro ? idErro : undefined} onChange={e => setNova(e.target.value)} />
+        </label>
+        <p id={idErro} aria-live="polite" className="text-[13px] font-semibold min-h-[1lh]" style={{ color: 'var(--atraso)' }}>{erro || ''}</p>
+      </form>
+    </Modal>
+  );
+}
 
 /** Rótulo acessível do select de motivo — só o nome, como os demais. */
 export const rotuloDoMotivo = (c: Pick<Candidato, 'resultado' | 'nome'>) =>
@@ -111,14 +172,21 @@ export function MotivoNaoContratado({ c, className, disabled, onChange }: {
   );
 }
 
-export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar, onRegistrar, onRemover, onFechar, confirmAction }) => {
+export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar, onRegistrar, onRemarcar, onRemover, onFechar, confirmAction }) => {
   const [lista, setLista] = useState<string[]>(['']);
   const [registrando, setRegistrando] = useState(false);
+  const [remarcando, setRemarcando] = useState<Candidato | null>(null);
   const nomes = nomesPreenchidos(lista);
   const n = useMemo(() => numerosDoDia(candidatos), [candidatos]);
   const pendentes = candidatos.filter(c => c.resultado === 'convocado').length;
+  const remarcados = candidatos.filter(c => foiRemarcado(c.resultado)).length;
 
   const salvar = (c: Candidato, mudanca: Partial<Dados>) => onSalvar(comMudanca(c, mudanca), c.id);
+  // "Remarcado" não grava daqui: primeiro pede a nova data.
+  const trocarResultado = (c: Candidato, r: ResultadoCandidato) => {
+    if (foiRemarcado(r)) setRemarcando(c);
+    else salvar(c, { resultado: r });
+  };
 
   const registrar = async () => {
     if (!nomes.length) return;
@@ -173,6 +241,7 @@ export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar
       {candidatos.length > 0 && selecao.numerosPelaLista && (
         <p className="mt-3 text-xs font-semibold text-slate-700" role="status">
           {n.convocados} convocado(s) · {n.compareceram} compareceram · {n.ausentes} ausente(s) · {n.desistiram} desistiram · {n.contratados} contratado(s)
+          {remarcados > 0 && <> · {remarcados} remarcado(s) para outro dia, fora destas contas</>}
           {pendentes > 0 && (
             <span className="block text-[12.5px] font-semibold text-amber-700 mt-0.5">
               {pendentes} sem resultado — o dia só entra nos números quando todos tiverem resultado.
@@ -188,7 +257,7 @@ export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar
             <thead>
               <tr className="text-left text-[12px] font-bold text-slate-500 border-b border-slate-200">
                 <th scope="col" className="py-2 pr-2 font-bold">Nome</th>
-                <th scope="col" className="py-2 px-2 font-bold w-44">Resultado</th>
+                <th scope="col" className="py-2 px-2 font-bold w-52">Resultado</th>
                 <th scope="col" className="py-2 px-2 font-bold w-48">Motivo / contato</th>
                 <th scope="col" className="py-2 px-2 font-bold w-36">Contratação</th>
                 <th scope="col" className="py-2 px-2 font-bold">Observação</th>
@@ -201,8 +270,8 @@ export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar
                   <td className="py-1.5 pr-2 font-semibold text-slate-800">{c.nome}<SeloBanco nome={c.nome} telefone={c.telefone} excluir={c.id} /></td>
                   <td className="py-1.5 px-2" data-rotulo="Resultado">
                     <select aria-label={`Resultado de ${c.nome}`} className={campo} value={c.resultado}
-                      onChange={e => salvar(c, { resultado: e.target.value as ResultadoCandidato })}>
-                      {RESULTADOS.map(r => <option key={r.id} value={r.id}>{r.rotulo}</option>)}
+                      onChange={e => trocarResultado(c, e.target.value as ResultadoCandidato)}>
+                      {opcoesDeResultado(c, !!onRemarcar).map(r => <option key={r.id} value={r.id}>{r.rotulo}</option>)}
                     </select>
                   </td>
                   <td className="py-1.5 px-2" data-rotulo="Motivo / contato">
@@ -257,6 +326,11 @@ export const CandidatosDoDia: React.FC<Props> = ({ selecao, candidatos, onSalvar
           </button>
         </div>
       </div>
+
+      {remarcando && onRemarcar && (
+        <ModalRemarcar c={remarcando} dataDoDia={selecao.data} aoFechar={() => setRemarcando(null)}
+          aoConfirmar={data => onRemarcar(remarcando, dadosDaRemarcacao(remarcando, data))} />
+      )}
     </section>
   );
 };

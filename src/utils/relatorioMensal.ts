@@ -13,7 +13,7 @@ import { rotuloDoSegundoPrazo } from './date';
 import type { Vaga, Selecao, Experiencia, Integracao, Treinamento } from '../types';
 import { anoMes } from './filtroIndicadores';
 import { motivosDesistencia, integracaoPorSede, totalGeral, type CumprimentoSede } from './indicadores';
-import { ehRealizada, origemDoSetor } from './selecao';
+import { contaComoRealizada, origemDoSetor } from './selecao';
 import { MOTIVOS_DESISTENCIA } from './candidatos';
 import { normalizeKey } from '../lib/spreadsheetImport';
 
@@ -169,7 +169,8 @@ export function dadosDoRelatorio(e: {
   const comTempo = fechadas.filter(v => (v.tempoProcesso || 0) > 0);
 
   const doMesSel = e.selecoes.filter(s => noMes(s.data));
-  const realizadas = doMesSel.filter(ehRealizada);
+  // Dia todo remarcado não aconteceu: sem linha zerada (11/12/2026).
+  const realizadas = doMesSel.filter(contaComoRealizada);
 
   const total = vazio();
   const porCargo = new Map<string, FunilDoCargo & { pedagogico: boolean }>();

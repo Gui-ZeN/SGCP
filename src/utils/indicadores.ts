@@ -1,4 +1,5 @@
 import type { Integracao, Treinamento, Experiencia } from '../types';
+import { contaComoRealizada } from './selecao';
 
 /**
  * Agregações "por sede, com % de cumprimento" — reproduzem o relatório mensal
@@ -252,6 +253,7 @@ interface EventoSelecao {
   desistiram?: number;
   /** 'agendado' = ainda não aconteceu; ausente = realizado (importados). */
   status?: string;
+  numerosPelaLista?: boolean;
 }
 
 /**
@@ -271,7 +273,8 @@ export function funilSelecao(todos: EventoSelecao[]): FunilSelecao {
   // entraria no funil como comparecimento zero, derrubando a taxa por algo que
   // simplesmente não aconteceu ainda. Registro sem status é realizado (os
   // importados da planilha).
-  const list = todos.filter(e => (e.status || 'realizado') === 'realizado');
+  // Dia em que todos foram remarcados também fica fora (`contaComoRealizada`, 11/12/2026).
+  const list = todos.filter(contaComoRealizada);
   const soma = (f: (e: EventoSelecao) => number) => list.reduce((acc, e) => acc + (Number(f(e)) || 0), 0);
 
   const convocados = soma(e => e.convocados || 0);

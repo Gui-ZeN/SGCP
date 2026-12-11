@@ -4,7 +4,7 @@ import type { Candidato, Selecao, Vaga } from '../../types';
 import { Modal } from '../ui/Modal';
 import { ListaDeNomes, nomesPreenchidos } from '../ui/ListaDeNomes';
 import { SeloBanco } from '../banco/SeloBanco';
-import { RESULTADOS, naoCompareceu, resultadoAoNaoVir } from '../../utils/candidatos';
+import { RESULTADOS, naoCompareceu, resultadoAoNaoVir, foiRemarcado } from '../../utils/candidatos';
 import { ehRealizada, type FunilEfetivo } from '../../utils/selecao';
 import { formatDateBR, dataISOLocal } from '../../utils/date';
 import { listaParaDocumentacao, listaParaTestes, veio, type CandidatoNaVaga } from '../../utils/funilCandidatos';
@@ -232,7 +232,8 @@ function PassoCandidatos(p: Props) {
     );
   }
 
-  const resultadosTeste = RESULTADOS.filter(r => r.id !== 'convocado' && !naoCompareceu(r.id));
+  // Remarcar pede a nova data e cria a convocação lá: só pela lista de candidatos (11/12/2026).
+  const resultadosTeste = RESULTADOS.filter(r => r.id !== 'convocado' && !naoCompareceu(r.id) && !foiRemarcado(r.id));
   return (
     <div className="space-y-4">
       {pulando && <Aviso>Pulando os testes: aparecem todos que vieram à entrevista e continuam no processo.</Aviso>}

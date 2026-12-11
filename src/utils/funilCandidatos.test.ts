@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Candidato, Selecao } from '../types';
-import { candidatosDaVaga, listaParaDocumentacao, listaParaTestes, naDocumentacao, presenca, veio } from './funilCandidatos';
+import { candidatosDaVaga, listaParaDocumentacao, listaParaTestes, naDocumentacao, presenca, veio, saiuDoProcesso } from './funilCandidatos';
 
 const sel = (id: string, vagaIds: string[]): Selecao => ({
   id, data: '10/10/2026', cargo: 'ASG', sede: 'DT', origem: 'geral', convocados: 0, compareceram: 0,
@@ -45,5 +45,27 @@ describe('funil de candidatos da vaga', () => {
   it('o nome que o Concluir sugere é o da documentação DESTA vaga', () => {
     expect(naDocumentacao(daA, 'vB').map(c => c.nome)).toEqual(['Davi']);
     expect(naDocumentacao(daA, 'vA')).toEqual([]);
+  });
+});
+
+describe('Remarcado no funil (11/12/2026)', () => {
+  it('presença: o remarcado sai da conta — nem convocado, nem ausente, nem compareceu', () => {
+    expect(presenca([cand('A', 's1', { resultado: 'remarcado' }), cand('B', 's1', { resultado: 'ausente' }), cand('C', 's1', { resultado: 'aprovado' })]))
+      .toEqual({ convocados: 2, compareceram: 1, ausentes: 1, semResultado: 0 });
+  });
+
+  it('não "veio", e também não saiu do processo (continua no dia novo)', () => {
+    expect(veio({ resultado: 'remarcado' })).toBe(false);
+    expect(saiuDoProcesso({ resultado: 'remarcado' })).toBe(false);
+  });
+
+  it('Kanban: o remarcado não aparece — a pessoa segue pelo convocado do dia novo', () => {
+    const selecoes = [sel('s1', ['vA']), { ...sel('s9', ['vA']), data: '18/10/2026' }];
+    const lista = candidatosDaVaga({ id: 'vA' }, selecoes, [
+      cand('Ana', 's1', { resultado: 'remarcado', remarcadoPara: '18/10/2026' }),
+      cand('Ana2', 's9', { resultado: 'convocado', vagaId: 'vA' }),
+    ]);
+    expect(lista.map(c => c.id)).toEqual(['Ana2']);
+    expect(listaParaTestes(lista, 'vA').map(c => c.id)).toEqual(['Ana2']);
   });
 });

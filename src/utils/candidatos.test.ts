@@ -226,12 +226,66 @@ describe('troca de resultado pelo Kanban (auditoria de 07/12/2026)', () => {
   });
   it('trocar o resultado limpa motivo e contatos como a tabela faz', () => {
     // Sem retorno → Veio: os contatos saem.
-    expect(limparAoTrocarResultado({ resultado: 'compareceu' })).toEqual({ resultado: 'compareceu', motivo: '', contatos: [] });
+    // (`remarcadoPara: ''`: a data do Remarcado também sai, 11/12/2026.)
+    expect(limparAoTrocarResultado({ resultado: 'compareceu' })).toEqual({ resultado: 'compareceu', motivo: '', contatos: [], remarcadoPara: '' });
     // Desistiu mantém o motivo que já houver (igual à tabela). O caso do auditor
     // — Sem interesse → Veio → Desistiu — limpa o motivo no "Veio", acima.
-    expect(limparAoTrocarResultado({ resultado: 'desistiu' })).toEqual({ resultado: 'desistiu', contatos: [] });
-    expect(limparAoTrocarResultado({ resultado: 'sem_retorno' })).toEqual({ resultado: 'sem_retorno', motivo: '' });
+    expect(limparAoTrocarResultado({ resultado: 'desistiu' })).toEqual({ resultado: 'desistiu', contatos: [], remarcadoPara: '' });
+    expect(limparAoTrocarResultado({ resultado: 'sem_retorno' })).toEqual({ resultado: 'sem_retorno', motivo: '', remarcadoPara: '' });
     // Sem troca de resultado (só etapa, vaga…): não mexe.
     expect(limparAoTrocarResultado({ etapa: 'testes' } as any)).toEqual({ etapa: 'testes' });
+  });
+});
+
+import { foiRemarcado, rotuloRemarcado, naoCompareceu, temMotivo } from './candidatos';
+import { opcoesDeResultado, dadosDaRemarcacao } from '../components/CandidatosDoDia';
+
+describe('Remarcado (pedido do RH, 11/12/2026)', () => {
+  it('sai de TODAS as contas do dia original — nem convocado, nem ausente, nem compareceu', () => {
+    const n = numerosDoDia([c('remarcado'), c('remarcado', { contratado: 'sim' }), c('ausente'), c('aprovado'), c('desistiu')]);
+    expect(n).toMatchObject({ convocados: 3, ausentes: 1, compareceram: 2, desistiram: 1, contratados: 0, naoContratados: 0 });
+  });
+
+  it('não deixa o dia pendente: com os outros lançados, o dia fecha', () => {
+    expect(numerosDoDia([c('remarcado'), c('aprovado')]).status).toBe('realizado');
+    expect(numerosDoDia([c('remarcado'), c('convocado')]).status).toBe('agendado');
+  });
+
+  it('não é "não compareceu" (não vira falta) nem pede motivo', () => {
+    expect(naoCompareceu('remarcado')).toBe(false);
+    expect(temMotivo('remarcado')).toBe(false);
+    expect(foiRemarcado('remarcado')).toBe(true);
+    expect(foiRemarcado('ausente')).toBe(false);
+  });
+
+  it('rótulo "Remarcado para dd/mm"', () => {
+    expect(rotuloRemarcado('18/12/2026')).toBe('Remarcado para 18/12');
+    expect(rotuloRemarcado('')).toBe('Remarcado');
+  });
+
+  it('limparAoTrocarResultado: a nova data só fica enquanto é Remarcado', () => {
+    expect(limparAoTrocarResultado({ resultado: 'compareceu' })).toMatchObject({ remarcadoPara: '' });
+    expect(limparAoTrocarResultado({ resultado: 'remarcado', remarcadoPara: '18/12/2026' })).toMatchObject({ remarcadoPara: '18/12/2026' });
+    expect(limparAoTrocarResultado({ etapa: 'testes' } as any)).toEqual({ etapa: 'testes' });
+  });
+
+  const cand = { id: 'c1', selecaoId: 's1', data: '10/12/2026', nome: 'Ana', resultado: 'convocado', contratado: 'banco' } as const;
+
+  it('a linha original grava "remarcado" com a data nova; a contratação vai para o dia novo', () => {
+    expect(dadosDaRemarcacao(cand, '18/12/2026')).toMatchObject({ resultado: 'remarcado', remarcadoPara: '18/12/2026', contratado: '' });
+  });
+
+  it('sair de Remarcado pela tabela limpa a data (comMudanca)', () => {
+    const remarcada = { ...cand, resultado: 'remarcado' as const, remarcadoPara: '18/12/2026' };
+    expect(comMudanca(remarcada, { resultado: 'ausente' }).remarcadoPara).toBe('');
+    expect(comMudanca(remarcada, { observacao: 'ligou' }).remarcadoPara).toBe('18/12/2026');
+  });
+
+  it('a lista de resultados: Remarcado só onde dá para remarcar; o remarcado mostra a data', () => {
+    expect(opcoesDeResultado(cand, false).some(o => o.id === 'remarcado')).toBe(false);
+    expect(opcoesDeResultado(cand, true).find(o => o.id === 'remarcado')?.rotulo).toBe('Remarcado');
+    const remarcada = { ...cand, resultado: 'remarcado' as const, remarcadoPara: '18/12/2026' };
+    // Mesmo sem poder remarcar, o valor gravado continua visível no select.
+    expect(opcoesDeResultado(remarcada, false).find(o => o.id === 'remarcado')?.rotulo).toBe('Remarcado para 18/12');
   });
 });

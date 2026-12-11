@@ -191,3 +191,20 @@ describe('telefone fora do formato (auditoria de 16/10/2026)', () => {
     expect(indicePorPessoa(pessoas)('Maria Silva')).toBeUndefined();
   });
 });
+
+describe('Remarcado no Banco de candidatos (11/12/2026)', () => {
+  const pessoas = agruparPessoas([
+    cand('Lia Reis', 's1', '10/01/2026', 'remarcado', { remarcadoPara: '15/03/2026' }),
+    cand('Lia Reis', 's2', '15/03/2026', 'aprovado'),
+  ], SELECOES);
+
+  it('não é falta, não "veio" e não é outra convocação — mas fica na ficha', () => {
+    expect(pessoas[0]).toMatchObject({ vezes: 1, faltas: 0, vieram: 1 });
+    expect(pessoas[0].convocacoes).toHaveLength(2);
+  });
+
+  it('o selo do dia novo não conta a convocação remarcada como "chamado antes"', () => {
+    const doDiaNovo = pessoas[0].convocacoes.find(x => x.candidato.resultado === 'aprovado')!.candidato.id;
+    expect(avisoDe(pessoas[0], undefined, doDiaNovo)).toBeNull();
+  });
+});

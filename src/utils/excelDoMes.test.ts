@@ -168,3 +168,22 @@ describe('excelDoMes — sem interesse, sem retorno, trabalhando (07/12/2026)', 
     for (const aba of [resumo, pessoas]) for (const l of aba.data) for (const c of l) expect([String, Number]).toContain(c.type);
   });
 });
+
+describe('Remarcado no Excel do mês (11/12/2026)', () => {
+  const [resumo, pessoas] = excelDoMes({ ano: 2026, mes: 9, unidade: 'Colégio', selecoes: [sel({ id: 'a' })], vagasConcluidas: 0, candidatos: [
+    // Remarcado mesmo com "Não contratado" esquecido: não é não contratado, nem "não veio".
+    cand({ selecaoId: 'a', nome: 'Rita', resultado: 'remarcado', remarcadoPara: '18/09/2026', contratado: 'nao' }),
+    cand({ selecaoId: 'a', nome: 'Sol', resultado: 'sem_retorno' }),
+  ] });
+
+  it('não entra em "Não veio" nem no total', () => {
+    expect(bloco(resumo.data, 'Não veio (conta como ausente)')).toEqual([
+      ['Não veio (conta como ausente)', 'Quantidade'], ['Sem interesse na vaga', 0], ['Sem retorno', 1], ['Trabalhando atualmente', 0], ['Total', 1],
+    ]);
+  });
+
+  it('não vai para a aba Pessoas nem para os não contratados', () => {
+    expect(pessoas.data.slice(1).map(l => l[1].value)).toEqual(['Sol']);
+    expect(bloco(resumo.data, 'Sede')).toContainEqual(['Total', 1, 0, 0, 0]);
+  });
+});

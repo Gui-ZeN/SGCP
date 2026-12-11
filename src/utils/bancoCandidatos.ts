@@ -19,7 +19,7 @@
  */
 import type { Candidato, Selecao } from '../types';
 import { normalizarNome } from './catalogo';
-import { naoCompareceu } from './candidatos';
+import { naoCompareceu, foiRemarcado } from './candidatos';
 
 /** Só os dígitos, sem o 55 do país nem o 0 antes do DDD; vazio se não parece telefone (10 ou 11 dígitos com DDD). */
 export function normalizarTelefone(valor?: string): string {
@@ -80,6 +80,20 @@ export function convocacoesDasLinhas(linhas: string[]): { nome: string; telefone
     if (x.telefone && anterior && !anterior.telefone) anterior.telefone = x.telefone;
   }
   return saida;
+}
+
+/**
+ * As linhas da lista de nomes → os candidatos a gravar, "convocados".
+ * `extras` (a remarcação, 11/12/2026: telefone, vaga e contratação da linha
+ * original) vem POR ÚLTIMO — antes, o `contratado: ''` do convocado o apagava.
+ */
+export function novosConvocados(linhas: string[], extras: Partial<Pick<Candidato, 'telefone' | 'vagaId' | 'contratado' | 'motivoNaoContratado'>> = {}) {
+  return convocacoesDasLinhas(linhas).map(({ nome, telefone }, i) => ({
+    id: `cand_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 8)}`,
+    nome, ...(telefone ? { telefone } : {}),
+    resultado: 'convocado' as const, contratado: '' as Candidato['contratado'], motivo: '', observacao: '',
+    ...extras,
+  }));
 }
 
 /** DD/MM/AAAA → número que ordena (texto não ordena). */
@@ -143,9 +157,11 @@ export function agruparPessoas(candidatos: Candidato[], selecoes: Selecao[]): Pe
   for (const p of grupos.values()) {
     p.convocacoes.sort((a, b) => ordemDaData(b.candidato.data) - ordemDaData(a.candidato.data));
     p.nome = p.convocacoes[0].candidato.nome;
-    p.vezes = p.convocacoes.length;
+    // Remarcado (11/12/2026) fica na ficha, mas não é outra convocação nem
+    // falta: a mesma chamada segue no dia novo, que já conta como uma vez.
+    p.vezes = p.convocacoes.filter(x => !foiRemarcado(x.candidato.resultado)).length;
     p.faltas = p.convocacoes.filter(x => x.candidato.resultado === 'ausente').length;
-    p.vieram = p.convocacoes.filter(x => x.candidato.resultado !== 'convocado' && !naoCompareceu(x.candidato.resultado)).length;
+    p.vieram = p.convocacoes.filter(x => x.candidato.resultado !== 'convocado' && !naoCompareceu(x.candidato.resultado) && !foiRemarcado(x.candidato.resultado)).length;
     p.contratada = p.convocacoes.some(x => x.candidato.contratado === 'sim');
     p.noBanco = p.convocacoes.some(x => x.candidato.contratado === 'banco');
   }
@@ -225,7 +241,8 @@ export interface Aviso {
  * `excluir`: a convocação que está na tela não conta como histórico.
  */
 export function avisoDe(pessoa: Pessoa | undefined, marca: ReturnType<typeof marcaDe>, excluir?: string): Aviso | null {
-  const outras = pessoa ? pessoa.convocacoes.filter(x => x.candidato.id !== excluir) : [];
+  // Remarcado não é outra vez (o mesmo de `vezes`).
+  const outras = pessoa ? pessoa.convocacoes.filter(x => x.candidato.id !== excluir && !foiRemarcado(x.candidato.resultado)) : [];
   if (!outras.length && !marca) return null;
   const ult = outras[0];
   return {

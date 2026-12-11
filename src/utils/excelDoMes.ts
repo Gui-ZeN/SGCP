@@ -9,7 +9,7 @@
  * utils/xlsxExporter.ts › exportarAbas.
  *
  * Mesmo recorte do PDF: as seleções do mês com resultado lançado para todos
- * (`ehRealizada`). Desistências e os motivos delas saem dos números da seleção,
+ * (`contaComoRealizada`). Desistências e os motivos delas saem dos números da seleção,
  * como no PDF; "não contratado" e o motivo, da lista de nomes — é só nela que
  * existem.
  *
@@ -18,9 +18,9 @@
  */
 import type { Candidato, Selecao } from '../types';
 import { doMes, grafiaDoMotivo } from './relatorioMensal';
-import { ehRealizada } from './selecao';
+import { contaComoRealizada } from './selecao';
 import { motivosDesistencia } from './indicadores';
-import { MOTIVOS_NAO_CONTRATACAO, MOTIVOS_DESISTENCIA, CONTRATACOES, rotuloDoResultado, naoContratadoDeFato, type ResultadoCandidato } from './candidatos';
+import { MOTIVOS_NAO_CONTRATACAO, MOTIVOS_DESISTENCIA, CONTRATACOES, rotuloDoResultado, naoContratadoDeFato, foiRemarcado, type ResultadoCandidato } from './candidatos';
 import { normalizeKey } from '../lib/spreadsheetImport';
 import { MESES_LONGOS } from './filtroIndicadores';
 
@@ -46,7 +46,7 @@ const cab = (titulos: string[]): Celula[] => titulos.map(t => ({ type: String, v
  */
 export const selecoesDoExcel = (selecoes: Selecao[], ano: number, mes: number): Selecao[] => {
   const noMes = doMes(ano, mes);
-  return selecoes.filter(s => noMes(s.data) && ehRealizada(s));
+  return selecoes.filter(s => noMes(s.data) && contaComoRealizada(s));
 };
 
 /** Quantas pessoas a aba Pessoas listou (para o registro do download, sem nomes). */
@@ -79,7 +79,8 @@ export function excelDoMes(e: {
 }): Aba[] {
   const realizadas = selecoesDoExcel(e.selecoes, e.ano, e.mes);
   const porId = new Map(realizadas.map(s => [s.id, s]));
-  const doRecorte = e.candidatos.filter(c => porId.has(c.selecaoId));
+  // Remarcado (11/12/2026) conta só no dia novo — fora de toda aba, como nos números da seleção.
+  const doRecorte = e.candidatos.filter(c => porId.has(c.selecaoId) && !foiRemarcado(c.resultado));
   const naoContratados = doRecorte.filter(naoContratadoDeFato);
   const naoPorSelecao = new Map<string, number>();
   for (const c of naoContratados) naoPorSelecao.set(c.selecaoId, (naoPorSelecao.get(c.selecaoId) || 0) + 1);
